@@ -50,6 +50,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from src.common.maxp import load_paper_of
+from src.common.qrels import read_qrels
 from src.common.queries import load_queries
 from src.common.trec import run_filename
 
@@ -72,15 +73,6 @@ def parse_args():
     parser.add_argument("--skip-top", type=int, default=20, help="BM25 ranks skipped before taking negatives (default: 20)")
     parser.add_argument("--seed", type=int, default=42, help="Random seed for the split (default: 42)")
     return parser.parse_args()
-
-def read_qrels(path):
-    """Return query_id -> {doc_id: relevance} from a TREC QREL file."""
-    qrels = defaultdict(dict)
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
-            query_id, _, doc_id, relevance = line.split()
-            qrels[query_id][doc_id] = int(relevance)
-    return dict(qrels)
 
 def read_run(path):
     """Return query_id -> [doc_id, ...] in rank order from a TREC run file."""

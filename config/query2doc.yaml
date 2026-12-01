@@ -1,0 +1,35 @@
+# Settings for query2doc expansion (Part 3).
+# Read by scripts/select_fewshot.py and scripts/generate_query2doc.py.
+
+prompt_version: v1
+
+model:
+  name: Qwen/Qwen2.5-3B-Instruct   # open weights, under the 4B limit
+  revision: main                   # replace with the commit hash after the first download
+  dtype: float16
+
+fewshot:
+  seed: 42
+  per_label: 1                     # one example each from Easy, Medium, Hard
+  min_relevance: 2                 # only fully relevant paragraphs
+  min_words: 40                    # skip captions and headings
+  max_words: 120                   # keep the prompt short
+  min_letter_fraction: 0.7         # skip equation- or table-heavy paragraphs
+  allow_math: false                # reject paragraphs with $...$ or \commands (Follows BM25's pipeline)
+
+prompt:
+  system: >-
+    You write passages from arXiv research papers. Given a question, write one
+    paragraph, as it would appear in a paper, that answers it. Use the technical
+    terminology a paper on this topic would use. Describe any mathematics in
+    words rather than equations. Write only the paragraph: no title, no
+    preamble, no bullet points.
+
+generation:
+  max_new_tokens: 128
+  do_sample: false                 # greedy: same input always gives the same output
+
+expansion:
+  query_repeats: 5                 # query2doc's setting for BM25; can be tuned on Train
+
+output_dir: generated_queries

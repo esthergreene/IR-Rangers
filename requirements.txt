@@ -16,3 +16,6 @@ scipy>=1.10
 numpy>=2
 matplotlib>=3.9
 faiss-cpu>=1.8
+
+# Part 3: LLM-Based
+accelerate
