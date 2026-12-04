@@ -17,6 +17,8 @@ Usage, from the repository root:
         --index data/processed_neural/sparse_paragraph_index_run2.npz
     python scripts/run_retrieval.py --collection paper --queries study --model sparse \
         --run-name sparse_zeroshot
+    python scripts/run_retrieval.py --collection paper --queries study --run-name query2doc \
+        --query-file generated_queries/query2doc_expanded_study_r5.json
 """
 import argparse
 import sys
@@ -51,6 +53,7 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Run a retrieval model and write a TREC run file.")
     parser.add_argument("--collection", choices=sorted(COLLECTION_FILES), required=True, help="Collection to use for retrieval")
     parser.add_argument("--queries", choices=sorted(QUERY_FILES), required=True, help="Query set to use for retrieval")
+    parser.add_argument("--query-file", type=Path, default=None, help="Read queries from this file instead of data/raw (same format as Study.json, e.g. query2doc expanded queries). --queries still names the run file; needs --run-name")
     parser.add_argument("--model", choices=BAG_OF_WORDS_MODELS + NEURAL_MODELS, default="bm25", help="Retrieval model to use (default: bm25)")
     parser.add_argument("--output", type=Path, default=REPO_ROOT / "runs", help="Folder to write the run file to (default: runs/)")
     parser.add_argument("--k", type=int, default=100, help="Results per query (default: 100)")
@@ -71,6 +74,8 @@ def parse_args():
     args = parser.parse_args()
     if args.model in NEURAL_MODELS and args.collection == "paper" and args.paragraph_depth < args.k:
         parser.error("--paragraph-depth must be at least --k")
+    if args.query_file is not None and args.run_name is None:
+        parser.error("--query-file needs --run-name, so the run does not overwrite the run for the original queries")
     return args
 
 def load_index(collection, processed_dir):
@@ -167,7 +172,8 @@ def main():
     args = parse_args()
     run_name = args.run_name or args.model
 
-    queries = load_queries(RAW_DIR / QUERY_FILES[args.queries])
+    query_path = args.query_file or RAW_DIR / QUERY_FILES[args.queries]
+    queries = load_queries(query_path)
     if args.limit_queries:
         queries = queries[: args.limit_queries]
 
