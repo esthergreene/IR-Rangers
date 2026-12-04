@@ -16,6 +16,7 @@ fewshot:
   max_words: 120                   # keep the prompt short
   min_letter_fraction: 0.7         # skip equation- or table-heavy paragraphs
   allow_math: false                # reject paragraphs with $...$ or \commands (Follows BM25's pipeline)
+  allow_citations: false           # reject author-year citations ("Abbott et al. 2017")
 
 prompt:
   system: >-
