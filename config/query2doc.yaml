@@ -5,7 +5,7 @@ prompt_version: v1
 
 model:
   name: Qwen/Qwen2.5-3B-Instruct   # open weights, under the 4B limit
-  revision: main                   # replace with the commit hash after the first download
+  revision: aa8e72537993ba99e69dfaafa59ed015b17504d1
   dtype: float16
 
 fewshot:
@@ -28,7 +28,7 @@ prompt:
 
 generation:
   max_new_tokens: 128
-  do_sample: false                 # greedy: same input always gives the same output
+  # decoding is always greedy (see src/llm/generate.py)
 
 expansion:
   query_repeats: 5                 # query2doc's setting for BM25; can be tuned on Train
