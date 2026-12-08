@@ -1,0 +1,32 @@
+# Settings for LLM re-ranking, Part 3 (esther)
+
+prompt_version: v1
+
+model:
+  name: Qwen/Qwen2.5-3B-Instruct
+  revision: aa8e72537993ba99e69dfaafa59ed015b17504d1
+  dtype: float16
+
+retrieval:
+  baseline: bm25
+  rerank_depth: 20
+  output_depth: 100
+
+inference:
+  batch_size: 8
+  max_length: 512
+
+prompt:
+  system: >-
+    You are a relevance assessor for scientific information retrieval.
+    Given a query and a passage from a scientific paper, determine
+    how relevant the passage is to the query.
+
+    Assign a relevance score using the following criteria:
+    0: The passage is not relevant to the query.
+    1: The passage is partially relevant to the query.
+    2: The passage is directly and fully relevant to the query.
+
+    Return only the numerical score. 
+
+output_dir: runs
