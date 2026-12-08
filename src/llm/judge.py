@@ -1,45 +1,84 @@
+"""
+LLM-as-a-judge for relevance (Part 3).
+
+Asks an open-weights chat model to grade each (query, document) pair in the
+Study QRELs on the same 0/1/2 scale as the human judges, then measures how
+well the model agrees with them. Based on the Hugging Face cookbook recipe:
+https://huggingface.co/learn/cookbook/en/llm_judge
+
+Run from the repository root on a GPU server:
+    python -m src.llm.judge
+"""
+import json
 import re
+
 import pandas as pd
 from tqdm.auto import tqdm
-from datasets import load_dataset
-from huggingface_hub import InferenceClient, notebook_login
+
+from src.common.paragraphs import load_paragraph_texts
+from src.common.queries import load_queries
+from src.llm.generate import ChatGenerator
 
 tqdm.pandas()  # load tqdm's pandas support
 pd.set_option("display.max_colwidth", None)
 
-notebook_login()
+# We load the team's Qwen model locally with ChatGenerator, which decodes
+# greedily: the same prompt always gives the same answer.
+MODEL_NAME = "Qwen/Qwen2.5-3B-Instruct"
+MODEL_REVISION = "aa8e72537993ba99e69dfaafa59ed015b17504d1"  # same as config/query2doc.yaml
+judge = ChatGenerator(MODEL_NAME, revision=MODEL_REVISION)
 
-repo_id = "mistralai/Mixtral-8x7B-Instruct-v0.1"
-
-llm_client = InferenceClient(
-    model=repo_id,
-    timeout=120,
-)
-
-# Test your LLM client
-# llm_client.text_generation(prompt="How are you today?", max_new_tokens=20)
+# Set to a small number (e.g., 20) for a quick test; None judges every pair.
+LIMIT = None
 
 ## Part I
-## Load the qrel files from part 1 and part 2 and making them into a single dataframe
-## Change to study
-
+## Load the Study QRELs (the human judgments the LLM will be compared with)
 paper_qrel = pd.read_csv("./data/raw/Study_paper_qrel.tsv",
-    sep=r"\s+", 
+    sep=r"\s+",
     names=["query_id", "iteration", "doc_id", "relevance"],
     dtype={"query_id": str, "iteration": str, "doc_id": str, "relevance": int},
 )
 paper_qrel = paper_qrel.drop(columns=["iteration"])
 
 paragraph_qrel = pd.read_csv("./data/raw/Study_paragraph_qrel.tsv",
-    sep=r"\s+", 
+    sep=r"\s+",
     names=["query_id", "iteration", "doc_id", "relevance"],
     dtype={"query_id": str, "iteration": str, "doc_id": str, "relevance": int},
 )
 paragraph_qrel = paragraph_qrel.drop(columns=["iteration"])
 
-## Part II 
+if LIMIT is not None:
+    paper_qrel = paper_qrel.head(LIMIT)
+    paragraph_qrel = paragraph_qrel.head(LIMIT)
+
+# These lookups map each ID to its text.
+query_text = {q.query_id: q.text for q in load_queries("./data/raw/Study.json")}
+
+# Cleaned paragraph text (the same text the Part 2 neural models read). Only the
+# judged paragraphs are loaded, since the whole collection takes several GB.
+paragraph_text = load_paragraph_texts(
+    "./data/processed_neural/paragraphs.jsonl",
+    doc_ids=paragraph_qrel["doc_id"].unique(),
+)
+
+# A whole paper does not fit in a 3B model's prompt, so a paper is judged by its
+# title and abstract (the same fields the search interface shows).
+def load_paper_texts(path, doc_ids):
+    wanted = set(doc_ids)
+    texts = {}
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            paper = json.loads(line)
+            if paper["doc_id"] in wanted:
+                texts[paper["doc_id"]] = f"Title: {paper['title']}\nAbstract: {paper['abstract']}"
+    return texts
+
+paper_text = load_paper_texts("./data/processed/papers.jsonl", paper_qrel["doc_id"].unique())
+
+## Part II
 ## Creating a prompt for the LLM to judge the relevance of the sample paragraph to the user query
-JUDGE_PROMPT = """
+## Need to have two different prompts, one for paragraphs and one for papers
+JUDGE_PROMPT_PARAGRAPH = """
 You will be given a user_query and sample_paragraph couple.
 Your task is to provide a 'total rating' scoring how well the sample_paragraph answers the user concerns expressed in the user_query.
 Give your answer as a integer on a scale of 0 to 2, where 0 means that the sample_paragraph does not answer the user_query, 1 is the sample_paragraph partial answers the user_query, and 2 the sample_paragraph fully answers the user_query.
@@ -57,31 +96,83 @@ Paragraph: {paragraph}
 Feedback:::
 Relevance Score: """
 
-combined_qrel["llm_judge"] = combined_qrel.progress_apply(
-    lambda x: llm_client.text_generation(
-        prompt=JUDGE_PROMPT.format(query=x["query_id"], paragraph=x["doc_id"]),
-        max_new_tokens=1000,
-    ),
+JUDGE_PROMPT_PAPER = """
+You will be given a user_query and sample_paper couple.
+Your task is to provide a 'total rating' scoring how well the sample_paper answers the user concerns expressed in the user_query.
+Give your answer as a integer on a scale of 0 to 2, where 0 means that the sample_paper does not answer the user_query, 1 is the sample_paper partial answers the user_query, and 2 the sample_paper fully answers the user_query.
+
+Provide your feedback as follows:
+
+Feedback:::
+Relevance Score: (your score, as a integer of either 0, 1, or 2)
+
+Now here are the query and paper.
+
+Query: {query}
+Paper: {paper}
+
+Feedback:::
+Relevance Score: """
+
+# A system message now asks for the digit alone,
+# and 32 tokens leave room for the echoed lines if the model still adds them.
+# (1000 tokens, as in the cookbook, would only waste time.)
+SYSTEM_PROMPT = "You are a relevance judge. Reply with only the relevance score: a single digit, 0, 1, or 2."
+
+def ask_judge(prompt):
+    """Send one prompt to the model and return its reply text."""
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": prompt},
+    ]
+    return judge.generate(messages, max_new_tokens=32).text
+
+paragraph_qrel["llm_judge"] = paragraph_qrel.progress_apply(
+    lambda x: ask_judge(JUDGE_PROMPT_PARAGRAPH.format(
+        query=query_text[x["query_id"]],
+        paragraph=paragraph_text[x["doc_id"]],
+    )),
     axis=1,
 )
 
-def extract_judge_score(paragraph: str, split_str: str = "Relevance Score:") -> int:
+paper_qrel["llm_judge"] = paper_qrel.progress_apply(
+    lambda x: ask_judge(JUDGE_PROMPT_PAPER.format(
+        query=query_text[x["query_id"]],
+        paper=paper_text[x["doc_id"]],
+    )),
+    axis=1,
+)
+
+# Returns an int, or None if no score was found.
+def extract_judge_score(answer: str, split_str: str = "Relevance Score:") -> int | None:
     try:
-        if split_str in paragraph:
-            score = paragraph.split(split_str)[1]
+        if split_str in answer:
+            score = answer.split(split_str)[1]
         else:
-            score = paragraph
-        digit_groups = [el.strip() for el in re.findall(r"\d+(?:\.\d+)?", score)]
-        return float(digit_groups[0])
-    except Exception as e:
-        print(e)
+            score = answer
+        digit_groups = re.findall(r"\b[012]\b", score)
+        return int(digit_groups[0])
+    except IndexError:
+        # No score in the reply. Show the raw reply so the cause is visible.
+        print(f"No score found in answer: {answer!r}")
         return None
 
+paragraph_qrel["llm_judge_score"] = paragraph_qrel["llm_judge"].apply(extract_judge_score)
+paper_qrel["llm_judge_score"] = paper_qrel["llm_judge"].apply(extract_judge_score)
 
-combined_qrel["llm_judge_score"] = combined_qrel["llm_judge"].apply(extract_judge_score)
-# Rescale the score given by the LLM on the same scale as the human score
-combined_qrel["llm_judge_score"] = (combined_qrel["llm_judge_score"] / 10) + 1
+# A few raw answers next to the parsed scores, to check the parser by eye.
+print(paragraph_qrel[["llm_judge", "llm_judge_score", "relevance"]].head(5))
+
+# Keep the raw answers and scores, so the comparison can be redone without
+# running the model again.
+paragraph_qrel.to_csv("./results/llm_judge_study_paragraph.tsv", sep="\t", index=False)
+paper_qrel.to_csv("./results/llm_judge_study_paper.tsv", sep="\t", index=False)
 
 
-print("Correlation between LLM-as-a-judge and the human raters:")
-print(f"{combined_qrel['llm_judge_score'].corr(combined_qrel['human_score'], method='pearson'):.3f}")
+## Part III
+## Compare the LLM-as-a-judge score with the human raters' scores
+for name, qrel in [("Paragraph", paragraph_qrel), ("Paper", paper_qrel)]:
+    print(f"{name}: unparseable answers: {qrel['llm_judge_score'].isna().sum()}")
+    scored = qrel.dropna(subset=["llm_judge_score"])
+    print(f"{name}: correlation between LLM-as-a-judge and the human raters:")
+    print(f"{scored['llm_judge_score'].corr(scored['relevance'], method='pearson'):.3f}")
