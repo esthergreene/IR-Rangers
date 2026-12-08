@@ -171,8 +171,36 @@ paper_qrel.to_csv("./results/llm_judge_study_paper.tsv", sep="\t", index=False)
 
 ## Part III
 ## Compare the LLM-as-a-judge score with the human raters' scores
+# Grades are ordered categories (0 < 1 < 2), not measurements, so Pearson
+# correlation is not the right fit. The standard measures are:
+#   - exact agreement: the share of pairs where the LLM gives the human's grade
+#   - weighted Cohen's kappa: agreement corrected for chance, where a 0-vs-2
+#     disagreement counts more than a 0-vs-1 one. "quadratic" weights the
+#     penalty by the squared distance between grades. 1 is perfect agreement,
+#     0 is no better than chance.
+#   - a confusion matrix: rows are human grades, columns are LLM grades, so it
+#     shows where the judge goes wrong (e.g. too generous with grade 2).
+from sklearn.metrics import cohen_kappa_score  # installed with sentence-transformers
+
+GRADES = [0, 1, 2]
+
 for name, qrel in [("Paragraph", paragraph_qrel), ("Paper", paper_qrel)]:
-    print(f"{name}: unparseable answers: {qrel['llm_judge_score'].isna().sum()}")
+    print(f"\n===== {name} =====")
+    # The QRELs may not contain every grade (the Train QRELs have no 0s). If a
+    # grade is missing, kappa and the matrix can only test the grades present.
+    print("Human grades in the Study QRELs:", qrel["relevance"].value_counts().sort_index().to_dict())
+    print(f"Unparseable answers: {qrel['llm_judge_score'].isna().sum()}")
+
     scored = qrel.dropna(subset=["llm_judge_score"])
-    print(f"{name}: correlation between LLM-as-a-judge and the human raters:")
-    print(f"{scored['llm_judge_score'].corr(scored['relevance'], method='pearson'):.3f}")
+    human = scored["relevance"].astype(int)
+    llm = scored["llm_judge_score"].astype(int)
+    print("LLM grades:", llm.value_counts().sort_index().to_dict())
+
+    print(f"Exact agreement: {(human == llm).mean():.3f}")
+    print(f"Weighted Cohen's kappa (quadratic): {cohen_kappa_score(human, llm, labels=GRADES, weights='quadratic'):.3f}")
+    print(f"Pearson correlation: {human.corr(llm, method='pearson'):.3f}")
+
+    confusion = pd.crosstab(human, llm, rownames=["human"], colnames=["LLM"])
+    confusion = confusion.reindex(index=GRADES, columns=GRADES, fill_value=0)  # show all three grades
+    print(confusion)
+    confusion.to_csv(f"./results/llm_judge_confusion_{name.lower()}.tsv", sep="\t")
