@@ -45,6 +45,9 @@ from src.model.dense import DenseSearcher  # noqa: E402
 from src.preprocessing.tokenizer import clean_for_encoder, load_cleaning_config  # noqa: E402
 
 RAW_DIR = REPO_ROOT / "data" / "raw"
+# The cleaning settings build_text_collections.py used for the paragraphs. It
+# saves a copy next to paragraphs.jsonl; this is the original it copies.
+DEFAULT_CLEANING_CONFIG = REPO_ROOT / "config" / "preprocessing_neural.yaml"
 QUERY_FILES = {"train": "Train.json", "study": "Study.json", "test": "Test.json"}
 
 
@@ -98,9 +101,25 @@ def hyde_vector(encoder, query_text, passage_texts):
     return mean / np.linalg.norm(mean)
 
 
+def check_inputs(args):
+    """
+    Stop early, with one clear message, if a file the run needs is missing,
+    instead of failing after the encoder and index have loaded.
+    """
+    needed = [args.index, args.index.with_name(args.index.stem + "_ids.json")]
+    if args.collection == "paper":
+        needed.append(args.neural_processed / "paragraphs.jsonl")  # paragraph -> paper map for MaxP
+    if not args.checkpoint.startswith("sentence-transformers/"):
+        needed.append(Path(args.checkpoint))  # a local fine-tuned checkpoint folder
+    missing = [str(path) for path in needed if not path.exists()]
+    if missing:
+        sys.exit("Missing files:\n  " + "\n  ".join(missing))
+
+
 def main():
     args = parse_args()
     run_name = args.run_name
+    check_inputs(args)
 
     queries = load_queries(RAW_DIR / QUERY_FILES[args.queries])
     if args.limit_queries:
@@ -115,7 +134,13 @@ def main():
     print(f"Passages from {passages_path} ({no_passage} queries with an empty passage use the query alone)")
 
     # Queries and passages get the same cleaning as the indexed paragraphs.
-    cleaning = load_cleaning_config(args.neural_processed / "preprocessing_config.yaml")
+    # Use the copy saved with the paragraphs if it is there; otherwise the
+    # original config, which has the same settings unless someone changed it.
+    config_path = args.neural_processed / "preprocessing_config.yaml"
+    if not config_path.exists():
+        config_path = DEFAULT_CLEANING_CONFIG
+    print(f"Cleaning settings from {config_path}")
+    cleaning = load_cleaning_config(config_path)
 
     print(f"Loading encoder {args.checkpoint} and index {args.index}...")
     searcher = DenseSearcher(index_path=args.index, model_name=args.checkpoint)
