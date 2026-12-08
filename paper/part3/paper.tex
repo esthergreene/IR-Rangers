@@ -1,0 +1,607 @@
+\documentclass[sigconf,nonacm]{acmart}
+\usepackage{subcaption}
+\setlength{\emergencystretch}{1.5em}
+\graphicspath{{figures/}{../part1/figures/}}
+
+\begin{document}
+
+\title{COS 487 / 587 Course Project Part 3: IR Rangers}
+
+
+\author{Esther Greene}
+\affiliation{%
+  \institution{University of Southern Maine}
+  \city{Portland}
+  \state{Maine}
+  \country{USA}}
+\email{esther.greene@maine.edu}
+
+\author{Courtney Jackson}
+\affiliation{%
+  \institution{University of Southern Maine}
+  \city{Portland}
+  \state{Maine}
+  \country{USA}}
+\email{courtney.jackson@maine.edu}
+
+\author{Nathaniel Serrano}
+\affiliation{%
+  \institution{University of Southern Maine}
+  \city{Portland}
+  \state{Maine}
+  \country{USA}}
+\email{nathaniel.serrano@maine.edu}
+
+\begin{abstract}
+
+\end{abstract}
+
+\keywords{information retrieval, BM25, SPLADE, 
+LLMs for IR, scientific document retrieval, passage retrieval}
+
+\maketitle
+
+\section{Introduction}
+
+
+\section{Methodology}
+\label{sec:method}
+
+
+\subsection{Preprocessing}
+\label{sec:preprocessing}
+BM25 and the neural models receive differently preprocessed text, because they 
+match text in different ways.
+
+For BM25, we keep the Part~1 pipeline unchanged. Inline mathematics, remaining 
+\LaTeX{} commands, URLs, and numeric citation markers are removed; text is 
+lowercased and split into alphanumeric tokens; tokens shorter than two characters 
+or consisting only of digits are discarded; stopwords are removed using NLTK's English 
+list~\cite{bird2009nltk}, extended with terms common in scientific writing such as ``et'', 
+``al'', and ``fig''; and the remaining tokens are reduced with the Snowball 
+stemmer~\cite{porter2001snowball}. Cleaning reduces the paragraph collection from 
+168.0 to 114.9 million tokens (31.6\%) and leaves 8,389 paragraphs, almost all 
+standalone formulas, empty. These are excluded, leaving 2,267,185 indexed paragraphs. 
+
+For the neural models, we remove inline mathematics, \LaTeX{} commands, URLs, and
+citation markers in the same way, but keep case, stopwords, and word forms, since
+each encoder applies its own WordPiece tokenizer; queries are cleaned identically.
+This leaves 2,275,547 paragraphs. Both encoders truncate their input at 256 WordPiece tokens.
+
+\subsection{BM25 Baseline}
+\label{sec:bm25}
+Our baseline is the BM25 model from Part~1, unchanged. It scores a document 
+$d$ for a query $q$ as 
+\begin{equation}
+  \mathrm{score}(q,d) = \sum_{t \in q} \mathit{idf}_t \cdot
+    \frac{\mathit{tf}_{t,d}\,(k_1 + 1)}
+         {\mathit{tf}_{t,d} + k_1 \bigl(1 - b + b\,L_d / L_{\mathit{avg}}\bigr)},
+  \label{eq:bm25}
+\end{equation}
+\begin{equation}
+  \mathit{idf}_t = \ln\!\left(1 + \frac{N - \mathit{df}_t + 0.5}{\mathit{df}_t + 0.5}\right),
+  \label{eq:idf}
+\end{equation}
+where $N$ is the number of documents, $\mathit{df}_t$ the number containing term 
+$t$, $\mathit{tf}_{t,d}$ the occurrences of $t$ in $d$, and $L_d$ and $L_{\mathit{avg}}$ 
+the length of $d$ and the average length, in tokens. This is the ``Lucene (accurate)'' 
+variant of Kamphuis et al.~\cite{kamphuis2020bm25}, whose IDF remains positive for 
+terms that occur in more than half of the documents. The parameter $k_1$ controls how 
+quickly repeated occurrences of a term saturate, and $b$ how strongly scores are 
+normalized by document length. Scoring is term-at-a-time over the postings of the query 
+terms, vectorized with NumPy.
+
+We tuned $k_1$ and $b$ separately for each collection by grid search on 1,600 Train 
+queries, selecting the setting with the highest nDCG@5 (Figure~\ref{fig:tuning}). The 
+selected settings, $k_1 = 4.0$, $b = 0.75$ for papers and $k_1 = 0.4$, $b = 0.9$ for 
+paragraphs, also outperformed both the textbook values ($k_1 = 1.2$, $b = 0.75$)~\cite{manning2008irbook} 
+and Anserini's defaults ($k_1 = 0.9$, $b = 0.4$)~\cite{yang2017anserini} on the remaining 
+400 Train queries (nDCG@5 of 0.473 vs.\ 0.454 and 0.436 on papers, and 0.371 vs.\ 0.354 
+and 0.344 on paragraphs). The tenfold difference in $k_1$ reflects document length: 
+in a paper averaging 3,361 tokens, repeated occurrences of a term indicate its topic, 
+whereas paragraphs, with a median of 40 tokens, rarely repeat a term, so whether a 
+term occurs at all matters more.
+
+\begin{figure}[t]
+  \centering
+  \begin{subfigure}{\columnwidth}
+    \includegraphics[width=\columnwidth]{bm25_tuning_paper_full.pdf}
+    \caption{Papers.}
+    \label{fig:tuning-paper}
+  \end{subfigure}
+
+  \vspace{0.5em}
+  \begin{subfigure}{\columnwidth}
+    \includegraphics[width=\columnwidth]{bm25_tuning_paragraph_full.pdf}
+    \caption{Paragraphs.}
+    \label{fig:tuning-paragraph}
+  \end{subfigure}
+  \caption{BM25 nDCG@5 on 1,600 Train tuning queries. Outlined cells
+    mark the selected settings.}
+  \label{fig:tuning}
+\end{figure}
+
+\subsection{Training Data}
+\label{sec:training-data}
+SPLADE is fine-tuned on Train queries only; Study and Test queries are never used for 
+training or model selection. The 2,000 Train queries are split by query into 1,800 
+training and 200 validation queries, stratified so that both keep the 30/50/20 mix 
+of easy, medium, and hard queries. Every paragraph judged relevant or partially 
+relevant is a positive, giving 5,138 positives for the training queries and 582 for 
+validation, about 2.9 per query. The judgments contain no grade-0 paragraphs, so we 
+mine BM25 hard negatives: unjudged paragraphs that BM25 retrieves for the query. 
+Because an unjudged paragraph near the top of BM25's ranking is often relevant, we 
+skip BM25's top 20 results and sample 30 negatives per query from ranks 21--100, with 
+a fixed seed per query. Each training example is a (query, positive, negative) triple. 
+The best checkpoint is selected by nDCG@10 on the validation queries, ranked against 
+a fixed sample of the collection: every validation positive, the top 100 BM25 results 
+for each validation query, and 10,000 random paragraphs.
+
+\subsection{Learned Sparse Retrieval}
+\label{sec:splade}
+SPLADE~\cite{formal2021splade}, initialized from 
+\texttt{naver/\allowbreak splade-\allowbreak cocondenser-\allowbreak selfdistil}~\cite{formal2022distillation}, 
+maps a text to a sparse vector $\mathbf{w} \in \mathbb{R}^{|V|}$ over the BERT 
+WordPiece vocabulary ($|V| = 30{,}522$). For each input position $t$, the 
+masked language modeling head produces a logit $h_{t,j}$ for every vocabulary 
+term $j$, and
+\begin{equation}
+    w_j = \max_{t} \log \left( 1 + \mathrm{ReLU}(h_{t,j}) \right).
+\end{equation}
+The ReLU zeroes out most terms, max-pooling keeps each term's strongest 
+contribution, and the logarithm damps large weights. Because the head scores 
+the whole vocabulary, a text can receive weight on terms it does not contain, 
+so SPLADE expands queries and documents with related terms while still 
+matching exact ones.
+
+We fine-tune on the triples of Section~\ref{sec:training-data} with a softmax 
+cross-entropy loss in which each query's positive must outscore its hard 
+negative and all other paragraphs in the batch, plus FLOPS 
+regularization~\cite{paria2020minimizing} weighted $5 \times 10^{-5}$ for 
+queries and $3 \times 10^{-5}$ for documents, which discourages terms active 
+in many texts and keeps posting lists short. Training uses a batch size of 32 
+in mixed precision, a learning rate of $1 \times 10^{-5}$, and up to three 
+epochs, with validation every 50 steps and early stopping after three 
+evaluations without improvement. The best checkpoint (step 300, epoch 1.86) 
+raised validation nDCG@10 from 0.566 to 0.644.
+
+Paragraph vectors are stored as a sparse paragraph--vocabulary matrix in 
+compressed sparse column format, so each term's column works like a posting 
+list. A paragraph's score is the sparse dot product 
+$\langle \mathbf{q}, \mathbf{d} \rangle$ with the encoded query, computed over 
+the columns of the query's active terms only.
+
+\subsection{Paper Ranking}
+\label{sec:maxp}
+SPLADE indexes paragraphs only, so papers are ranked with 
+MaxP~\cite{dai2019deeper}: each paper is scored by its best-scoring retrieved 
+paragraph,
+\begin{equation}
+    \text{score}(p) = \max_{d \in p \,\cap\, R_q} s(q, d),
+\end{equation}
+where $R_q$ is the set of paragraphs retrieved for query $q$. We retrieve the 
+top 2,000 paragraphs and keep each paper's first occurrence until 100 distinct 
+papers are found; at this depth, every Study query yielded 100 papers. BM25 and 
+query2doc instead search the full-paper index directly.
+
+\subsection{Rank Fusion}
+\label{sec:rrf}
+In Part~2, we also combined runs with reciprocal rank 
+fusion~\cite{cormack2009reciprocal}, which scores each document by its ranks:
+\begin{equation}
+  \mathrm{RRF}(d) = \sum_{m \in M} \frac{1}{k + \mathrm{rank}_m(d)},
+  \qquad k = 60,
+  \label{eq:rrf}
+\end{equation}
+where $M$ is the set of fused runs; a document absent from a run contributes 
+nothing for it. Fusing BM25, SPLADE, and a fine-tuned \texttt{all-MiniLM-L6-v2} 
+dense bi-encoder~\cite{wang2020minilm,reimers2019sentence}, searched exactly 
+with FAISS~\cite{johnson2019billion}, gave our highest Part~2 scores. We treat 
+fusion as an ablation rather than as a single model, and in 
+Section~\ref{sec:fusion-results} replace BM25 in it with query2doc. We fuse the 
+top 100 of each run, keep the top 100 fused results, and use $k = 60$ without 
+tuning.
+
+\subsection{Query Expansion with query2doc}
+\label{sec:query2doc}
+Our first LLM-based model is query2doc~\cite{wang2023query2doc}, which 
+expands each query with a passage generated by a large language model. 
+The passage answers the query as a document would, so it can contain terms 
+that relevant documents use but the query does not, addressing the 
+vocabulary mismatch that limited BM25 in Part~2. Because expansion happens 
+entirely on the query side, query2doc needs no training data and no new 
+index: it reuses the BM25 indexes and parameters of Section~\ref{sec:bm25} 
+unchanged.
+
+\paragraph{Generation.} We use Qwen2.5-3B-Instruct~\cite{yang2024qwen25}, 
+an open-weights instruction-tuned model within the project's limit of four 
+billion parameters, loaded with Hugging Face Transformers~\cite{wolf2020transformers} 
+in 16-bit floating point at a fixed model revision. The prompt is a chat 
+conversation: a system instruction, three few-shot examples, and the query. 
+The instruction asks the model to write one paragraph, as it would appear 
+in an arXiv paper, that answers the question; to use the technical 
+terminology of the topic; to describe mathematics in words rather than 
+equations; and to write only the paragraph, without a title or preamble. 
+Each example is a Train query, given as a user turn of the form 
+``Question: \textit{query}'', followed by a relevant paragraph as the 
+assistant's reply, and the query to expand is the final user turn. 
+Replies that consist of a paragraph alone show the expected format more 
+reliably than the instruction does; a conversational opening such as 
+``Sure, here is a paragraph'' would otherwise become part of the BM25 query.
+
+We decode greedily, generating at most 128 tokens as Wang et al. do, so the 
+same prompt always yields the same passage; the model's default repetition 
+penalty of 1.05 remains in effect. Every passage is generated once and saved, 
+and all runs reuse the saved text.
+
+\paragraph{Few-shot examples.} Examples are drawn from Train queries only, 
+so no Study or Test query or judgment enters the prompt. Candidates are 
+grade-2 paragraphs of 40 to 120 words. We exclude paragraphs that contain 
+inline mathematics or \LaTeX{} commands (checked on the raw text, since 
+cleaning removes them), author--year citations, or fewer than 70\% letters 
+among their non-space characters: the model imitates its examples, and would 
+spend its 128 tokens on text that preprocessing removes or that matches 
+unrelated documents. For each query we keep its shortest qualifying 
+paragraph, so every query is equally likely to be drawn. Of the 2,000 Train 
+queries, 432 qualify (119 Easy, 218 Medium, 95 Hard), and we draw one per 
+difficulty label with a fixed random seed. The three examples, of 40 to 65 
+words, concern time-series analysis, supergravity, and simulations of 
+star-forming cores; with them, the prompt is 434 tokens long.
+
+\paragraph{Expansion and retrieval.} Following Wang et al., the expanded 
+query concatenates $n$ copies of the original query $q$ with the generated 
+passage $d'$:
+\begin{equation}
+  q^{+} = \mathrm{concat}(\underbrace{q, \dots, q}_{n}, d'),
+  \label{eq:query2doc}
+\end{equation}
+with $n = 5$, the value Wang et al. use for BM25, which we did not tune. Our 
+BM25 implementation counts a query term once per occurrence, so a term that 
+appears $c$ times in $q^{+}$ contributes $c$ times its weight in 
+Equation~\ref{eq:bm25}. Repeating the query therefore keeps its own terms 
+from being outweighed by the passage: for the first Study query, the 12 query 
+terms, repeated five times, account for 60 of the 128 terms of $q^{+}$ after 
+preprocessing. The expanded query is preprocessed like any other query 
+(Section~\ref{sec:preprocessing}), which also removes any mathematics the 
+model writes, and searched against both BM25 indexes, so papers are ranked 
+by the paper index directly rather than through their paragraphs.
+
+
+
+
+\subsection{Evaluation Setup}
+\label{sec:eval}
+We evaluate each run's top 100 results with six metrics: nDCG, nDCG@5, MRR, 
+P@5, P@10, and Recall@100, computed with ranx~\cite{bassani2022ranx}. For a 
+ranking with relevance grades $\mathit{rel}_i \in \{0, 1, 2\}$ at ranks 
+$i = 1, 2, \dots$,
+\begin{equation}
+  \mathrm{DCG@}k = \sum_{i=1}^{k} \frac{\mathit{rel}_i}{\log_2(i + 1)},
+  \qquad
+  \mathrm{nDCG@}k = \frac{\mathrm{DCG@}k}{\mathrm{IDCG@}k},
+  \label{eq:ndcg}
+\end{equation}
+where $\mathrm{IDCG@}k$ is the DCG of an ideal ranking of the judged 
+documents~\cite{jarvelin2002cumulated}; nDCG without a cutoff uses the full 
+top 100. MRR is the mean over queries of $1/r$, where $r$ is the rank of the 
+first relevant document (0 if none is retrieved), P@$k$ is the fraction of the 
+top $k$ documents that are relevant, and Recall@100 is the fraction of a 
+query's relevant documents that appear in the top 100, which measures how much 
+a model could contribute to fusion or to a later reranking stage beyond its top 
+ranks. Documents absent from the judgments count as non-relevant.
+
+nDCG uses the relevance grades directly as gains. For MRR, P@$k$, and 
+Recall@100, documents of grade 1 or 2 count as relevant. We also report strict 
+MRR and P@5, in which only grade-2 documents count as relevant; these are 
+averaged over the 238 Study queries that have at least one grade-2 document.
+
+We test differences between runs with a two-sided paired Student's t-test over 
+queries at $p < 0.05$, using ranx, between every pair of runs in a table: BM25, 
+SPLADE, and our three Part~3 models, and, in the fusion ablation, the two fused 
+runs. To compare query2doc with BM25 within a difficulty label, we also use a 
+two-sided sign test over the queries whose score changed. We do not correct for 
+multiple comparisons, so some individual significant differences may be due to 
+chance; we therefore emphasize differences that are consistent across metrics 
+and collections.
+
+The three query sets serve distinct purposes. Train queries are used for tuning 
+BM25 (Section~\ref{sec:bm25}), for training SPLADE and selecting its checkpoint 
+(Section~\ref{sec:training-data}), and as the source of query2doc's few-shot 
+examples (Section~\ref{sec:query2doc}). The Study queries are used for all 
+reported results, including the analysis of query2doc's repeat count, which 
+does not change the reported runs. The Test queries, whose judgments are 
+withheld, are used for our submitted runs.
+
+
+
+\section{Evaluation Results}
+\label{sec:results}
+
+\subsection{Effectiveness}
+\label{sec:effectiveness}
+
+\begin{table*}[t]
+  \caption{Effectiveness on the 250 Study queries. Strict metrics count only
+    grade-2 documents (238 queries). Superscripts mark a significant
+    improvement over the model with that letter (paired t-test, $p < 0.05$).}
+  \label{tab:main}
+  \small
+  \begin{tabular}{llrrrrrrrr}
+    \toprule
+    & & & & & & & & \multicolumn{2}{c}{Strict} \\
+    \cmidrule(lr){9-10}
+    & Model & nDCG & nDCG@5 & MRR & P@5 & P@10 & R@100 & MRR & P@5 \\
+    \midrule
+    \multicolumn{10}{l}{\emph{Papers}} \\
+    a & BM25      & 0.582 & 0.514 & 0.544 & 0.137 & 0.080 & 0.803 & 0.535 & 0.124 \\
+    b & SPLADE    & \textbf{0.671}$^{ac}$ & \textbf{0.631}$^{ac}$ & \textbf{0.658}$^{ac}$ & \textbf{0.167}$^{ac}$ & \textbf{0.090}$^{a}$ & \textbf{0.825} & \textbf{0.645}$^{ac}$ & \textbf{0.151}$^{ac}$ \\
+    c & query2doc & 0.600$^{a}$ & 0.533$^{a}$ & 0.562$^{a}$ & 0.142 & 0.087$^{a}$ & 0.822$^{a}$ & 0.555$^{a}$ & 0.129 \\
+    \midrule
+    \multicolumn{10}{l}{\emph{Paragraphs}} \\
+    a & BM25      & 0.474 & 0.416 & 0.516 & 0.174 & 0.107 & 0.592 & 0.450 & 0.115 \\
+    b & SPLADE    & \textbf{0.494} & \textbf{0.434} & \textbf{0.539} & \textbf{0.190} & \textbf{0.116} & \textbf{0.630}$^{a}$ & \textbf{0.484} & \textbf{0.135}$^{a}$ \\
+    c & query2doc & 0.486 & 0.426 & 0.524 & 0.186$^{a}$ & 0.113$^{a}$ & 0.618$^{a}$ & 0.459 & 0.123 \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+On papers, query2doc significantly improves over BM25 on every metric except 
+P@5 and strict P@5, raising nDCG from 0.582 to 0.600 and MRR from 0.544 to 
+0.562 (Table~\ref{tab:main}). On paragraphs its gains lie below the first 
+few ranks: it is significantly better than BM25 on P@5, P@10, and Recall@100 
+(0.618 vs.\ 0.592), but not on nDCG, nDCG@5, MRR, or either strict metric. 
+
+Compared with SPLADE, our best model from Part~2, the two collections differ. 
+On papers, SPLADE is significantly better on nDCG, nDCG@5, MRR, P@5, and both 
+strict metrics (nDCG of 0.671 vs.\ 0.600), but not on P@10 or Recall@100 
+(0.825 vs.\ 0.822); query2doc's Recall@100 gain over BM25 is significant, 
+whereas SPLADE's is not. On paragraphs, SPLADE scores slightly higher on 
+every metric, but none of the differences is significant. By contrast, query2doc, which 
+uses no training data and no new index, is thus not significantly different 
+from fine-tuned SPLADE on paragraphs or in paper recall, and falls behind it 
+at the top of paper rankings.
+
+\subsection{Query Difficulty}
+\label{sec:difficulty}
+
+\begin{table}[t]
+  \caption{Change in nDCG from BM25 to query2doc by difficulty label on 
+    Study queries, with the number of queries whose nDCG rose and fell.}
+  \label{tab:difficulty}
+  \small
+  \begin{tabular}{lrrrrr}
+    \toprule
+    & & \multicolumn{2}{c}{Papers} & \multicolumn{2}{c}{Paragraphs} \\
+    \cmidrule(lr){3-4} \cmidrule(lr){5-6}
+    Label & $n$ & $\Delta$nDCG & Up / down & $\Delta$nDCG & Up / down \\
+    \midrule
+    Easy   & 75  & $-0.003$ & 15 / 17 & $+0.015$ & 29 / 14 \\
+    Medium & 125 & $+0.024$ & 32 / 14 & $+0.012$ & 47 / 28 \\
+    Hard   & 50  & $+0.036$ & 18 / 3  & $+0.005$ & 6 / 2   \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+On papers, query2doc helps more as queries get harder 
+(Table~\ref{tab:difficulty}). It raised nDCG for 18 Hard queries and lowered 
+it for 3 (sign test, $p = 0.0015$), whereas Easy queries split evenly, 15 to 
+17 ($p = 0.86$), for an average change of $-0.003$. On paragraphs the gains 
+are small for every label, and only 8 of the 50 Hard queries change at all: 
+for the other 42, neither BM25 nor query2doc retrieves any relevant paragraph 
+in the top 100 (Section~\ref{sec:analysis}).
+
+\subsection{Rank Fusion}
+\label{sec:fusion-results}
+
+We also repeated the fusion ablation of Section~\ref{sec:rrf} with query2doc 
+in place of BM25. Fusing query2doc with Dense and SPLADE matches the Part~2 
+fusion of BM25, Dense, and SPLADE on nDCG (0.701 for both on papers; 0.551 
+vs.\ 0.550 on paragraphs), and the only significant difference on any metric 
+is paragraph Recall@100, which rises from 0.689 to 0.706. Once the neural runs 
+are fused, query2doc's gains at the top of the ranking add nothing, but some 
+of the relevant paragraphs it retrieves were not in the original fusion's 
+top 100.
+
+\subsection{Efficiency}
+\label{sec:efficiency}
+Our model adds no index and no training, but query2doc calls the LLM before every
+search. Generating a passage took 1.9\,s per query on the GPU (481\,s for
+the 250 Study queries), three to four times SPLADE's query latency of
+537\,ms on papers and 491\,ms on paragraphs, which includes query encoding,
+and about thirty times BM25's paragraph search. Searching with the expanded
+query is also slower than with the original, 7.6 vs.\ 7.3\,ms on papers and
+83.5 vs.\ 62.4\,ms on paragraphs, because $q^{+}$ contains more distinct
+terms whose postings must be scored. The model's weights take 6.2\,GB in
+16-bit floating point, and loading them from network storage took 52\,s on
+first use. Passages averaged 110 tokens (107 on Test), and 36\% (34\% on
+Test) reached the 128-token limit. Because we generate each passage once and
+save it, repeated runs cost only the search. For an unseen query, however,
+generation must happen at search time, whereas SPLADE encodes documents
+once at indexing time and at search time only encodes the short query. All
+times, including the Part~2 latencies, were measured on the same shared
+server (Intel Core i7-11700, 31~GiB of RAM, NVIDIA RTX A5000 with 24~GB)
+in single runs, and should be read as approximate.
+
+\section{Results Analysis}
+\label{sec:analysis}
+
+\subsection{query2doc}
+\label{sec:analysis-q2d}
+
+\subsubsection{Where It Helps}
+\label{sec:q2d-where}
+The gains of query2doc over BM25 are modest on average, about 3\% in nDCG on papers 
+and 2.5\% on paragraphs, against the 3--15\% that Wang et 
+al.~\cite{wang2023query2doc} report for BM25 with a much larger proprietary 
+model (text-davinci-003). They are also unevenly distributed. On papers, they 
+grow with query difficulty (Table~\ref{tab:difficulty}): query2doc rarely 
+hurts a Hard query (18 improved, 3 worsened) but has no net effect on Easy 
+ones. A likely explanation is that Easy queries already share vocabulary with 
+their relevant papers, so BM25 ranks those papers well and the passage mainly 
+adds terms that also match competing papers, whereas Hard queries are more 
+often phrased differently from their relevant papers, which is the mismatch 
+the passage is meant to bridge.
+
+On paragraphs, Hard queries show a different limit. For 42 of the 50 Hard 
+queries, neither BM25 nor query2doc retrieves any relevant paragraph in the 
+top 100, so there is no ranking for expansion to improve. Fine-tuned SPLADE 
+retrieves at least one relevant paragraph for 11 of these 42 queries: its 
+term weights, learned from Train judgments, connect vocabulary that a 
+passage written by a 3-billion-parameter model without such training does 
+not reach. The remaining 31 queries are missed by all three models. Because 
+judgments are incomplete, some of these queries may have relevant paragraphs 
+that were never judged, so this count partly reflects the judgments rather 
+than only the models.
+
+\subsubsection{Sensitivity to the Repeat Count}
+\label{sec:q2d-repeats}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{query2doc_repeats_ndcg.pdf}
+  \caption{Change in nDCG from BM25 when the expanded query repeats the 
+    original query $n$ times (Equation~\ref{eq:query2doc}), on Study queries. 
+    All reported runs use $n = 5$, fixed in advance; this sweep is an 
+    analysis, not tuning.}
+  \label{fig:repeats}
+\end{figure}
+
+Figure~\ref{fig:repeats} varies the number of query repeats $n$ in 
+Equation~\ref{eq:query2doc}. With $n = 1$, the passage outweighs the query and 
+query2doc falls below BM25, sharply on paragraphs (nDCG of 0.428 vs.\ 0.474): 
+a 40-token paragraph either matches the passage's terms or it does not, while 
+a full paper contains enough related vocabulary to absorb terms the model 
+invents. Effectiveness levels off between $n = 3$ and $n = 10$, where our 
+$n = 5$ is within 0.003 nDCG of the best value on both collections, and 
+returns toward BM25 as $n$ grows and the passage's share of the query shrinks 
+(0.589 and 0.480 at $n = 50$). On paragraphs, Recall@100 peaks at $n = 5$ 
+(0.618) while MRR keeps rising to $n = 20$ (0.531): weighting the passage more 
+retrieves more relevant paragraphs, and weighting the query more orders the 
+top ones better. The passage alone, without the query, reaches nDCG of only 
+0.506 on papers and 0.322 on paragraphs, although its paper Recall@100 (0.794) 
+is close to BM25's (0.803): the generated text finds the right area of the 
+collection but not the specific documents.
+
+\subsubsection{Successful and Failed Retrievals}
+\label{sec:cases}
+
+\paragraph{Success: naming what the query describes.}
+Study query 2076 (Medium) asks which ``flexible gradient-based update
+algorithms'' are used to train deep learning models ``within standard
+geometric spaces.'' The query describes adaptive optimizers without naming
+any. BM25 ranks one of its three relevant papers 21st and misses the other
+two (nDCG 0.136). The generated passage names SGD, Adam, AdaGrad, and
+RMSProp and uses the vocabulary of optimization papers (\emph{stochastic},
+\emph{descent}, \emph{convergence}). A paper on the convergence of AdaGrad,
+absent from BM25's top 100, enters query2doc's ranking at 4th, and the paper
+BM25 ranked 21st rises to 5th (nDCG 0.618). The third relevant paper, on
+adaptive optimization on Riemannian manifolds, stays out of both top-100
+lists: the passage repeats ``standard geometric spaces'' rather than naming
+the geometry, so the LLM resolves one half of the mismatch and copies the
+other. The passage need not contain the key term to help. For Hard query
+2222, it never says \emph{stochasticity}, but its ecological vocabulary
+(\emph{population}, \emph{species}, \emph{competition}, \emph{abundance})
+moves a paper on stochasticity in competing beetle communities from rank~6
+to rank~1 (nDCG 0.356 to 1.000).
+
+\paragraph{Failure: drifting to the general topic.}
+Paragraph query 2031 (Medium) asks how ``error-resistant quantum
+operations'' protect a code block from multi-qubit failures. Both of its
+grade-2 paragraphs describe transversal gates, a kind of fault-tolerant gate.
+The passage instead summarizes quantum error correction in general (parity
+checks, ancilla qubits, surface and topological codes) and never mentions
+transversal or fault-tolerant gates. Only two of its added terms,
+\emph{logical} and \emph{physical}, appear in the first relevant paragraph,
+while its general terms match many other error-correction paragraphs. The
+paragraph BM25 ranked first falls to 9th, the one it ranked 9th falls to
+53rd, and nDCG drops from 0.692 to 0.252. Because the passage covers the
+topic rather than the question, it rewards every paragraph on the topic:
+query drift. The repeated query limits this damage when its own terms are
+distinctive. For Easy paper query 2202, the LLM read ``search queries'' and
+``many-body terms in quantum chemistry'' as a chemistry question and wrote
+about Monte Carlo methods, while the relevant paper is on explainable AI and
+mentions quantum chemistry as one application. The passage shares only
+generic words with that paper, yet the paper falls only from rank~1 to
+rank~2 (nDCG 1.000 to 0.631), because the five copies of the query still
+dominate its score.
+
+\subsubsection{Does Echoing the Query Hurt?}
+\label{sec:q2d-echo}
+Test query 2500, the vocabulary-mismatch example from our Part~2 analysis,
+suggested a failure mode. The query asks how ``the heterogeneity of
+clients'' affects ``regulating order flows,'' while its relevant paragraph
+speaks of \emph{customer types} and \emph{demand management}. Fine-tuned
+SPLADE ranks that paragraph first; query2doc does not retrieve it in the top
+100. The generated passage mostly restates the query: its first sentence
+repeats the query's wording, it uses \emph{client} three times, and it never
+says \emph{customer}. Besides \emph{heterogeneity}, its only terms that
+appear in the paragraph are \emph{demand} and \emph{management}, each used
+once and both common across the collection, so they add little weight. The
+passage reinforced the query's vocabulary instead of translating it.
+
+To test whether this is a pattern, we measure each Study passage's
+\emph{echo rate}: the share of its tokens, after the BM25 tokenization, that
+are also query terms, counting every occurrence. If echoing hurts, passages
+with higher echo rates should gain less over BM25. The correlation between
+echo rate and the per-query change in nDCG points that way but is weak and
+not significant (Spearman $\rho = -0.093$, $p = 0.14$ on papers;
+$\rho = -0.020$, $p = 0.75$ on paragraphs), and the change does not fall
+steadily across echo-rate terciles. The number of distinct new terms a
+passage adds is also unrelated to its gain ($\rho = 0.008$ on papers, $0.055$
+on paragraphs). Query 2500 is a real failure, but echoing does not explain
+query2doc's results overall. What matters is whether the new terms are the
+ones the relevant documents use, which a count cannot measure: the passages
+for queries 2076 and 2031 (\S\ref{sec:cases}) both add many new terms, but
+only the first adds the right ones. Similarly, truncation does not appear to
+hurt. Passages that reached the 128-token limit gained slightly more than
+those that ended on their own (+0.023 vs.\ +0.015 nDCG on papers, +0.018
+vs.\ +0.008 on paragraphs), a difference we did not test for significance,
+plausibly because a longer passage carries more vocabulary.
+
+\subsubsection{Strengths, Weaknesses, and Future Work}
+\label{sec:q2d-strengths}
+
+\paragraph{Strengths.}
+Unlike SPLADE, query2doc needs no training and no new index: it changes only the query and
+reuses the Part~1 BM25 index and its tuned parameters. It significantly
+improves on BM25 for papers on every metric except P@5 and strict P@5, and it
+significantly improves Recall@100 on both collections. On paper Recall@100 it
+matches fine-tuned SPLADE (0.822 vs.\ 0.825), and on paragraphs no metric
+separates the two, even though query2doc never saw a relevance judgment
+beyond its three few-shot examples. Its gains are largest where BM25 is
+weakest, on Hard paper queries. Because the expansion is plain text, every
+success or failure can be read directly, as in \S\ref{sec:cases}; SPLADE's
+learned term weights are harder to inspect. With greedy decoding, a pinned
+model revision, and saved passages, the runs are fully reproducible.
+
+\paragraph{Weaknesses.}
+The cost lies at query time: generating each passage takes three to four
+times as long as a SPLADE search and needs a 6.2~GB model in memory
+(\S\ref{sec:efficiency}). The gains are modest and depend on what a
+3-billion-parameter model happens to write. It can drift to the general
+topic (query 2031), misread the question (query 2202), or restate the query
+in its own vocabulary (query 2500), and it does nothing for the 42 Hard
+paragraph queries that BM25 already misses entirely. On papers, SPLADE
+remains significantly better at the top of the ranking (nDCG, nDCG@5, MRR,
+P@5). A third of the passages are cut off at 128 tokens, and the repeat count
+$n = 5$ was taken from Wang et al.\ rather than tuned, although
+Figure~\ref{fig:repeats} shows that results change little between $n = 3$
+and $n = 10$.
+
+\paragraph{Future work.}
+Wang et al.\ also apply query2doc to dense retrievers; expanding the query
+for our fine-tuned SPLADE or dense models would test whether the passage adds
+anything a trained model has not already learned. Generating several
+passages by sampling, rather than one greedy passage, could reduce the
+dependence on any single guess, at a multiple of the generation cost.
+Few-shot examples chosen per query, from the Train queries most similar to
+it, might steer the model toward the right subfield's vocabulary. Finally,
+conditioning the passage on BM25's top-ranked documents would ground it in
+the collection's own terminology, combining query2doc with pseudo-relevance
+feedback.
+
+\section{Conclusion}
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+
+\end{document}
