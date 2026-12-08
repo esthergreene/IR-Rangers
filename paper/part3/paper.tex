@@ -46,6 +46,19 @@ LLMs for IR, scientific document retrieval, passage retrieval}
 
 \section{Methodology}
 \label{sec:method}
+We compare three LLM-based retrieval models with the strongest single models
+of the earlier parts: BM25 from Part~1 (Section~\ref{sec:bm25}) and
+fine-tuned SPLADE from Part~2 (Section~\ref{sec:splade}). All models share
+the query sets, run format, and evaluation pipeline of Part~2. BM25 searches
+inverted indexes over separately preprocessed paper and paragraph
+collections, while SPLADE indexes more lightly cleaned paragraphs
+(Section~\ref{sec:preprocessing}) and ranks papers from their paragraphs'
+scores (Section~\ref{sec:maxp}). Each LLM-based model uses an open-weights
+model of at most 4 billion parameters. query2doc
+(Section~\ref{sec:query2doc}) expands each query with a generated passage
+and searches with BM25;
+% TODO Esther: one clause on your model, with \S\ref{...}
+% TODO Courtney: one clause on your model, with \S\ref{...}
 
 
 \subsection{Preprocessing}
@@ -121,23 +134,7 @@ term occurs at all matters more.
   \label{fig:tuning}
 \end{figure}
 
-\subsection{Training Data}
-\label{sec:training-data}
-SPLADE is fine-tuned on Train queries only; Study and Test queries are never used for 
-training or model selection. The 2,000 Train queries are split by query into 1,800 
-training and 200 validation queries, stratified so that both keep the 30/50/20 mix 
-of easy, medium, and hard queries. Every paragraph judged relevant or partially 
-relevant is a positive, giving 5,138 positives for the training queries and 582 for 
-validation, about 2.9 per query. The judgments contain no grade-0 paragraphs, so we 
-mine BM25 hard negatives: unjudged paragraphs that BM25 retrieves for the query. 
-Because an unjudged paragraph near the top of BM25's ranking is often relevant, we 
-skip BM25's top 20 results and sample 30 negatives per query from ranks 21--100, with 
-a fixed seed per query. Each training example is a (query, positive, negative) triple. 
-The best checkpoint is selected by nDCG@10 on the validation queries, ranked against 
-a fixed sample of the collection: every validation positive, the top 100 BM25 results 
-for each validation query, and 10,000 random paragraphs.
-
-\subsection{Learned Sparse Retrieval}
+\subsection{SPLADE Baseline}
 \label{sec:splade}
 SPLADE~\cite{formal2021splade}, initialized from 
 \texttt{naver/\allowbreak splade-\allowbreak cocondenser-\allowbreak selfdistil}~\cite{formal2022distillation}, 
@@ -154,7 +151,8 @@ the whole vocabulary, a text can receive weight on terms it does not contain,
 so SPLADE expands queries and documents with related terms while still 
 matching exact ones.
 
-We fine-tune on the triples of Section~\ref{sec:training-data} with a softmax 
+We fine-tune on (query, positive, hard negative) triples built from the Train
+queries (Section~\ref{sec:training-data}) with a softmax
 cross-entropy loss in which each query's positive must outscore its hard 
 negative and all other paragraphs in the batch, plus FLOPS 
 regularization~\cite{paria2020minimizing} weighted $5 \times 10^{-5}$ for 
@@ -171,8 +169,26 @@ list. A paragraph's score is the sparse dot product
 $\langle \mathbf{q}, \mathbf{d} \rangle$ with the encoded query, computed over 
 the columns of the query's active terms only.
 
+\paragraph{Training Data}
+\label{sec:training-data}
+SPLADE is fine-tuned on Train queries only; Study and Test queries are never used for 
+training or model selection. The 2,000 Train queries are split by query into 1,800 
+training and 200 validation queries, stratified so that both keep the 30/50/20 mix 
+of easy, medium, and hard queries. Every paragraph judged relevant or partially 
+relevant is a positive, giving 5,138 positives for the training queries and 582 for 
+validation, about 2.9 per query. The judgments contain no grade-0 paragraphs, so we 
+mine BM25 hard negatives: unjudged paragraphs that BM25 retrieves for the query. 
+Because an unjudged paragraph near the top of BM25's ranking is often relevant, we 
+skip BM25's top 20 results and sample 30 negatives per query from ranks 21--100, with 
+a fixed seed per query. Each training example is a (query, positive, negative) triple. 
+The best checkpoint is selected by nDCG@10 on the validation queries, ranked against 
+a fixed sample of the collection: every validation positive, the top 100 BM25 results 
+for each validation query, and 10,000 random paragraphs.
+
 \subsection{Paper Ranking}
 \label{sec:maxp}
+%TODO: Replace opener with "Models that index paragraphs only, SPLADE and HyDE's
+%      dense index
 SPLADE indexes paragraphs only, so papers are ranked with 
 MaxP~\cite{dai2019deeper}: each paper is scored by its best-scoring retrieved 
 paragraph,
@@ -183,24 +199,6 @@ where $R_q$ is the set of paragraphs retrieved for query $q$. We retrieve the
 top 2,000 paragraphs and keep each paper's first occurrence until 100 distinct 
 papers are found; at this depth, every Study query yielded 100 papers. BM25 and 
 query2doc instead search the full-paper index directly.
-
-\subsection{Rank Fusion}
-\label{sec:rrf}
-In Part~2, we also combined runs with reciprocal rank 
-fusion~\cite{cormack2009reciprocal}, which scores each document by its ranks:
-\begin{equation}
-  \mathrm{RRF}(d) = \sum_{m \in M} \frac{1}{k + \mathrm{rank}_m(d)},
-  \qquad k = 60,
-  \label{eq:rrf}
-\end{equation}
-where $M$ is the set of fused runs; a document absent from a run contributes 
-nothing for it. Fusing BM25, SPLADE, and a fine-tuned \texttt{all-MiniLM-L6-v2} 
-dense bi-encoder~\cite{wang2020minilm,reimers2019sentence}, searched exactly 
-with FAISS~\cite{johnson2019billion}, gave our highest Part~2 scores. We treat 
-fusion as an ablation rather than as a single model, and in 
-Section~\ref{sec:fusion-results} replace BM25 in it with query2doc. We fuse the 
-top 100 of each run, keep the top 100 fused results, and use $k = 60$ without 
-tuning.
 
 \subsection{Query Expansion with query2doc}
 \label{sec:query2doc}
@@ -266,8 +264,51 @@ preprocessing. The expanded query is preprocessed like any other query
 model writes, and searched against both BM25 indexes, so papers are ranked 
 by the paper index directly rather than through their paragraphs.
 
+%TODO: Insert other model's sections here
+\subsection{Dense Retrieval with HyDE}
+\label{sec:hyde}
+% TODO Courtney: what HyDE does and how it differs from query2doc (the generated 
+% passage is embedded and searched densely rather than appended to the query for 
+% BM25); cite the HyDE paper (add its entry to references.bib).
 
+\paragraph{Generation.}
+% TODO Courtney: LLM and revision (open weights, <= 4B), prompt, decoding,
+% number of passages per query, max tokens.
 
+\paragraph{Encoding and retrieval.}
+% TODO Courtney: encoder (fine-tuned dense model from Part 2, or zero-shot),
+% how passages and query are combined into one vector, the index searched,
+% and paper ranking via MaxP (Section~\ref{sec:maxp}).
+
+\subsection{LLM Reranking}
+\label{sec:rerank}
+% TODO Esther: the reranking approach and its source; cite it.
+
+\paragraph{Candidates.}
+% TODO Esther: which first-stage run is reranked (e.g., BM25 or SPLADE) and
+% how deep (top 100?); papers, paragraphs, or both.
+
+\paragraph{Scoring.}
+% TODO Esther: LLM and revision (open weights, <= 4B), prompt, how a relevance
+% score is obtained (e.g., yes/no token probability), and tie handling.
+
+\subsection{Rank Fusion}
+\label{sec:rrf}
+In Part~2, we also combined runs with reciprocal rank 
+fusion~\cite{cormack2009reciprocal}, which scores each document by its ranks:
+\begin{equation}
+  \mathrm{RRF}(d) = \sum_{m \in M} \frac{1}{k + \mathrm{rank}_m(d)},
+  \qquad k = 60,
+  \label{eq:rrf}
+\end{equation}
+where $M$ is the set of fused runs; a document absent from a run contributes 
+nothing for it. Fusing BM25, SPLADE, and a fine-tuned \texttt{all-MiniLM-L6-v2} 
+dense bi-encoder~\cite{wang2020minilm,reimers2019sentence}, searched exactly 
+with FAISS~\cite{johnson2019billion}, gave our highest Part~2 scores. We treat 
+fusion as an ablation rather than as a single model, and in 
+Section~\ref{sec:fusion-results} replace BM25 in it with query2doc. We fuse the 
+top 100 of each run, keep the top 100 fused results, and use $k = 60$ without 
+tuning.
 
 \subsection{Evaluation Setup}
 \label{sec:eval}
@@ -316,6 +357,11 @@ withheld, are used for our submitted runs.
 
 \section{Evaluation Results}
 \label{sec:results}
+This section reports each model's effectiveness on the Study queries
+(Section~\ref{sec:effectiveness}), how it varies with query difficulty
+(Section~\ref{sec:difficulty}), the effect of fusing query2doc with the
+Part~2 models (Section~\ref{sec:fusion-results}), and each model's cost
+(Section~\ref{sec:efficiency}).
 
 \subsection{Effectiveness}
 \label{sec:effectiveness}
@@ -424,6 +470,10 @@ in single runs, and should be read as approximate.
 
 \section{Results Analysis}
 \label{sec:analysis}
+We now examine why each LLM-based model performs as it does: where it
+improves on the model it builds on, which of its settings matter, example
+queries on which it succeeds and fails, and its strengths and weaknesses.
+We analyze each model in turn and then compare the three.
 
 \subsection{query2doc}
 \label{sec:analysis-q2d}
@@ -598,6 +648,27 @@ it, might steer the model toward the right subfield's vocabulary. Finally,
 conditioning the passage on BM25's top-ranked documents would ground it in
 the collection's own terminology, combining query2doc with pseudo-relevance
 feedback.
+
+\subsection{HyDE}
+\label{sec:analysis-hyde}
+% TODO Courtney. Suggested, to parallel query2doc (don't need all of these if low on time):
+% \subsubsection{Where It Helps}                        (by difficulty label)
+% \subsubsection{Sensitivity to ...}                    (e.g., number of passages)
+% \subsubsection{Successful and Failed Retrievals}      (one of each)
+% \subsubsection{Strengths, Weaknesses, and Future Work}
+
+\subsection{LLM Reranking}
+\label{sec:analysis-rerank}
+% TODO Esther. Suggested, to parallel query2doc (don't need all of these if low on time):
+% \subsubsection{Where It Helps}                        (by difficulty label)
+% \subsubsection{Sensitivity to ...}                    (e.g., reranking depth)
+% \subsubsection{Successful and Failed Retrievals}      (one of each)
+% \subsubsection{Strengths, Weaknesses, and Future Work}
+
+\subsection{Comparing the Three Models}
+\label{sec:analysis-compare}
+% TODO team: significance tests among the three LLM models and against BM25
+% and SPLADE; query2doc vs. HyDE (same idea, sparse vs. dense); cost vs. gain.
 
 \section{Conclusion}
 
