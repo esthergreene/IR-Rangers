@@ -32,18 +32,11 @@
 \email{nathaniel.serrano@maine.edu}
 
 \begin{abstract}
-% TODO rewrite once results are final. Points to hit:
-% - continuation of Part 1: BM25 baseline vs. learned sparse (SPLADE) and dense (MiniLM) retrieval
-% - SPLADE best single model: paper nDCG@5 0.631 vs 0.514 for BM25 (+23%)
-% - Dense beats BM25 on papers but not on paragraphs
-% - fine-tuning on Train gave no significant gain for either neural model
-% - RRF of all three is significantly best: paper nDCG@5 0.655 (+27%), paragraph 0.489 (+18%)
-% - analysis: neural models bridge paraphrase but still fall for shared vocabulary across fields
 This paper contains our study of retrieving arXiv papers and paragraphs for natural-language 
 research questions, comparing our tuned BM25 baseline with two neural first-stage 
-retrievers: SPLADE, a learned sparse model, and a MiniLM dense bi-encoder. Both are fine-tuned on 1,800 training queries using model-specific
-negative sampling strategies, index 2.28 million paragraphs,
-and rank papers by their best paragraph (MaxP). On 250 Study queries, 
+retrievers: SPLADE, a learned sparse model, and a MiniLM dense bi-encoder. Both are 
+fine-tuned on 1,800 training queries with BM25 hard negatives, index 2.28 million 
+paragraphs, and rank papers by their best paragraph (MaxP). On 250 Study queries, 
 SPLADE is the best single model, raising paper nDCG@5 from 0.514 to 0.631, but on 
 paragraphs its gain over BM25 (0.434 vs.\ 0.416) is not significant, and the dense 
 model falls below BM25. An ablation shows that much of the neural gain on papers 
@@ -61,16 +54,7 @@ rank fusion, scientific document retrieval, passage retrieval}
 
 \maketitle
 
-%======================================================================
 \section{Introduction}
-% TODO para 1: Part 1 recap in 2-3 sentences: BM25 beat TF-IDF, but
-%   failed on hard queries that paraphrase terminology (vocabulary mismatch).
-%   That motivates Part 2.
-% TODO para 2: copy the collection description from Part 1 (34,308 papers,
-%   2,275,574 paragraphs, noisy extraction) -- reuse as is.
-% TODO para 3: copy the tasks / query sets / grading-scale paragraph from Part 1.
-% TODO para 4: what's new: SPLADE and a dense bi-encoder, each zero-shot and
-%   fine-tuned on Train; MaxP for papers; RRF fusion. Headline results.
 The volume of scientific literature makes finding relevant work increasingly 
 difficult, both at the level of whole papers and of the specific passages 
 that answer a question. In the first phase of this project, we built a retrieval 
@@ -84,7 +68,7 @@ for paragraphs.
 
 This paper describes the second phase, in which we add two neural retrieval models 
 intended to bridge this vocabulary gap: a learned sparse model, SPLADE~\cite{formal2021splade}, 
-which represents text as weights over vocabulary terms, including related terms the
+which represents text as weights over vocabulary terms, including related terms the 
 text does not contain, and a dense bi-encoder~\cite{reimers2019sentence}, which 
 represents text as a single embedding vector. We evaluate each model both as released 
 and after fine-tuning on our Train queries, rank papers by their best-scoring 
@@ -105,7 +89,7 @@ papers identified by their arXiv ID, and \emph{paragraph retrieval}, which retur
 individual paragraphs. For each query, systems return their top 100 results. Three 
 query sets are provided: Train (2,000 queries), Study (250 queries with relevance 
 judgements, which we use for all analysis in this paper), and Test (250 queries 
-whose judgments are withheld). Each set contains 30\% easy, 50\% medium, and 20\%
+whose judgments are withheld). Each set contains 30\% easy, 50\% medium, and 20\% 
 hard queries. Relevance is graded on a three-point scale: a document that fully 
 addresses the query is relevant (2), one that provides useful information without 
 fully addressing it is partially relevant (1), and any document not in the judgments 
@@ -122,28 +106,20 @@ that only share its vocabulary.
 
 \section{Methodology}
 \label{sec:method}
-% TODO overview paragraph: one pipeline, three first-stage retrievers
-%   (BM25, SPLADE, dense), paragraph-level neural indexes, papers via MaxP,
-%   optional RRF fusion.
 Our system retrieves with three first-stage models that share the query 
 sets, run format, and evaluation pipeline. BM25 (Section~\ref{sec:bm25}) 
 searches inverted indexes over separately preprocessed paper and paragraph 
 collections, as in Part~1. The two neural models, SPLADE (Section~\ref{sec:splade}) 
 and a dense bi-encoder (Section~\ref{sec:dense}), receive more lightly preprocessed 
-text (Section~\ref{sec:preprocessing}) and index paragraphs only. Both start from publicly released checkpoints,
-which we evaluate as released and after fine-tuning on Train queries (Section~\ref{sec:training-data}). Because 
-the neural indexes contain only paragraphs, papers are ranked from their paragraphs' scores (Section~\ref{sec:maxp}). 
+text (Section~\ref{sec:preprocessing}) and index paragraphs only. Both start from 
+publicly released checkpoints, which we evaluate as released and after fine-tuning 
+on Train queries (Section~\ref{sec:training-data}). Because the neural indexes contain 
+only paragraphs, papers are ranked from their paragraphs' scores (Section~\ref{sec:maxp}). 
 Finally, the runs from different models can be combined with reciprocal rank fusion 
 (Section~\ref{sec:rrf}). Section~\ref{sec:eval} describes our evaluation setup.
 
 \subsection{Preprocessing}
 \label{sec:preprocessing}
-% TODO condensed Part 1 text for BM25 (math removal, Snowball stemming, etc.)
-%   + the collection-statistics table (tab:cleaning) if space allows.
-% TODO neural input (config/preprocessing_neural.yaml): only cleaning --
-%   inline math, URLs and citation markers removed; no stemming or stopword
-%   removal, since the models use their own WordPiece tokenizers.
-%   Mention the max input length / truncation if relevant.
 BM25 and the neural models receive differently preprocessed text, because they 
 match text in different ways.
 
@@ -156,15 +132,14 @@ list~\cite{bird2009nltk}, extended with terms common in scientific writing such 
 stemmer~\cite{porter2001snowball}. Cleaning reduces the paragraph collection from 
 168.0 to 114.9 million tokens (31.6\%) and leaves 8,389 paragraphs, almost all 
 standalone formulas, empty. These are excluded, leaving 2,267,185 indexed paragraphs. 
-Both encoders trucate their input at 256 WordPiece tokens.
+
+For the neural models, we remove inline mathematics, \LaTeX{} commands, URLs, and
+citation markers in the same way, but keep case, stopwords, and word forms, since
+each encoder applies its own WordPiece tokenizer; queries are cleaned identically.
+This leaves 2,275,547 paragraphs. Both encoders truncate their input at 256 WordPiece tokens.
 
 \subsection{BM25 Baseline}
 \label{sec:bm25}
-% KEEP from Part 1: scoring function (equation), vectorized implementation,
-%   and tuning on Train (k1 = 4.0, b = 0.75 for papers; paragraph values).
-%   Cut TF-IDF entirely. The held-out tuning table can become one sentence.
-% Reuse the Part 1 heatmap figure (bm25_tuning_paper_full.pdf,
-%   bm25_tuning_paragraph_full.pdf) -- found via \graphicspath.
 Our baseline is the BM25 model from Part~1, unchanged. It scores a document 
 $d$ for a query $q$ as 
 \begin{equation}
@@ -220,16 +195,6 @@ term occurs at all matters more.
 
 \subsection{Training Data}
 \label{sec:training-data}
-% TODO (scripts/build_training_data.py; confirm the flags actually used):
-% - only Train queries; split into train / validation by query (val fraction 0.1)
-% - positives: judged paragraphs with grade >= 1 (confirm 1 vs 2)
-% - hard negatives: judged-0 paragraphs, then paragraphs sampled from BM25's
-%   ranking after skipping the top 20 (to avoid unjudged relevant ones);
-%   30 per query, seeded
-% - one (query, positive, negative) triple per judged positive, cycling negatives
-% - leakage check: validation queries are disjoint from training queries; an
-%   earlier version with 160 of 200 validation queries also in training gave an
-%   inflated +9.65% that disappeared once fixed (1-2 sentences)
 We fine-tune both neural models on Train queries only; Study and Test queries are 
 never used for training or model selection. The 2,000 Train queries are split 
 by query into 1,800 training and 200 validation queries, stratified by difficulty 
@@ -238,17 +203,18 @@ validation query appears in training. Every paragraph that was judged relevant o
 relevant serves as a positive, giving 5,138 positives for the training queries and 
 582 for the validation queries, about 2.9 per query.
 
-The Train judgments contain no non-relevant (grade 0) paragraphs. For SPLADE fine-tuning,
-we mine BM25 hard negatives: unjudged paragraphs that BM25 retrieves for the query.
+The Train judgments contain no non-relevant (grade 0) paragraphs, so negatives must 
+be mined. We use BM25 hard negatives: unjudged paragraphs that BM25 retrieves for the query. 
 They share vocabulary and topics with it and are therefore more informative than random paragraphs. 
  Because judgments are incomplete, an unjudged paragraph near 
 the top of BM25's ranking is often relevant, so we skip BM25's top 20 results and 
 sample 30 negatives per query at random from ranks 21--100, with a fixed seed per query. 
 Random sampling gives each query a mix of close and easier negatives rather than only 
 the hardest ones. Each training example is a (query, positive, negative) triple, one 
-per positive, cycling through the query's negatives. Unlike SPLADE, the dense model uses 
-MultipleNegativesRankingLoss with in-batch negatives rather than mined BM25 hard negatives
-(Sections~\ref{sec:splade} and~\ref{sec:dense}).
+per positive, cycling through the query's negatives. Both neural models are trained with a 
+contrastive loss in which each query's positive must outscore its own hard negative 
+as well as the positives and negatives of the other queries in the batch (Sections~\ref{sec:splade} 
+and~\ref{sec:dense}).
 
 Both models select their best checkpoint by nDCG@10 on the validation queries. Encoding 
 all 2.28 million paragraphs at every evaluation would take 30 to 60 minutes (Section~\ref{sec:efficiency}), 
@@ -258,57 +224,116 @@ on this sample are used only to compare checkpoints, not to report effectiveness
 
 \subsection{Learned Sparse Retrieval}
 \label{sec:splade}
-% TODO: SPLADE \cite{formal2021splade}: MLM head -> log-saturated ReLU,
-%   max-pooled weights over the vocabulary; query and document are sparse
-%   vectors, scored by dot product. Start from naver/splade-cocondenser-selfdistil
-%   \cite{formal2022distillation}, which is also the zero-shot model.
-% TODO fine-tuning: SparseMultipleNegativesRankingLoss (in-batch + hard negative)
-%   + FLOPS regularization \cite{paria2020minimizing}; batch 32, lr 1e-5,
-%   up to 3 epochs, eval every 50 steps, early stopping (patience 3) on
-%   validation nDCG@10. Confirm run2's actual values.
-% TODO index: paragraph vectors stored as a sparse matrix (.npz), searched
-%   by sparse matrix-vector product.
+This section describes how SPLADE represents text, how we fine-tune it, and how 
+we index and search the paragraph collection with it.
+
+\subsubsection{Architecture and Representation}
+For learned sparse retrieval we use SPLADE \cite{formal2021splade}, initialized from
+the publicly released checkpoint \texttt{naver/\allowbreak splade-\allowbreak cocondenser-\allowbreak selfdistil}~\cite{formal2022distillation},
+which also serves as our zero-shot baseline. SPLADE maps a text (query or paragraph) to a
+sparse vector $\mathbf{w} \in \mathbb{R}^{|V|}$ over the BERT WordPiece vocabulary
+($|V| = 30{,}522$). For each input position $t$, the Masked Language Modeling (MLM) head
+produces a logit $h_{t,j}$ for every vocabulary term $j$; these are passed through a
+log-saturated ReLU and max-pooled over positions (padding masked out):
+\begin{equation}
+    w_j = \max_{t} \log \left( 1 + \mathrm{ReLU}(h_{t,j}) \right)
+\end{equation}
+The ReLU zeroes out most terms, max-pooling keeps each term's strongest contribution
+anywhere in the text, and the logarithm damps very large weights so that no single term
+dominates a score. Because the MLM head scores the whole vocabulary, a text can receive
+weight on terms it does not contain, which lets SPLADE expand queries and documents with
+related terms while still matching exact terms. Inputs are truncated at 256 tokens.
+
+
+\subsubsection{Model Fine-Tuning}
+We fine-tune the base model on the training triples described in
+Section~\ref{sec:training-data} with \texttt{SpladeLoss}, which combines
+\texttt{SparseMultipleNegativesRankingLoss} with FLOPS regularization
+\cite{paria2020minimizing}. The ranking loss is a softmax cross-entropy in which each
+query's positive paragraph must outscore its BM25 hard negative and all other paragraphs
+in the batch. A no-duplicates batch sampler keeps a query from appearing twice in one
+batch, so its other positives are never treated as negatives. FLOPS regularization
+penalizes the sum over the vocabulary of each term's squared mean weight across the batch,
+which discourages terms that are active in many texts and so keeps posting lists short;
+we weight it $5 \times 10^{-5}$ for queries and $3 \times 10^{-5}$ for documents.
+
+
+Fine-tuning settings:
+\begin{itemize}
+    \item \textbf{Batch size:} 32 (mixed precision, fp16)
+    \item \textbf{Learning rate:} $1 \times 10^{-5}$
+    \item \textbf{Training horizon:} up to 3 epochs
+    \item \textbf{Validation and early stopping:} validation nDCG@10 every 50 steps; training
+          stops after 3 evaluations without improvement, and the best checkpoint is kept.
+\end{itemize}
+The best checkpoint (step 300, epoch 1.86) raised validation nDCG@10 from 0.566 to 0.644.
+
+
+\subsubsection{Indexing and Retrieval}
+\paragraph{Index construction.}
+Cleaned paragraphs are encoded on the GPU in batches.
+Each batch's activations are copied to host memory in a single transfer and stored as a
+small CSR matrix. The batches are then stacked into one paragraph--vocabulary
+matrix and converted to Compressed Sparse Column (CSC) format, so that each vocabulary
+term's column, holding the paragraphs that contain it and their weights, is contiguous, as
+in an inverted index. The matrix is saved as a compressed \texttt{.npz} file, together
+with the paragraph IDs in row order and the encoder settings. Retrieval loads this saved
+index; it is rebuilt only on request.
+
+
+\paragraph{Search.}
+Queries are encoded by the same pipeline into $\mathbf{q} \in \mathbb{R}^{|V|}$, and a
+paragraph's score is the sparse dot product
+\begin{equation}
+    S(q, d) = \langle \mathbf{q}, \mathbf{d} \rangle = \sum_{j \in V} q_j \, d_j
+\end{equation}
+Only the columns of the query's active terms are read, which works like term-at-a-time
+scoring over an inverted index. The top $k$ paragraphs are returned with their scores;
+paragraphs that share no active term with the query score zero and are left out.
+
 
 \subsection{Dense Retrieval}
 \label{sec:dense}
-For dense retrieval, we used the pretrained
-\texttt{all-MiniLM-L6-v2} Sentence-BERT bi-encoder
-\cite{wang2020minilm,reimers2019sentence}. The model
-encodes queries and paragraphs into 384-dimensional
-dense embeddings. This approach retrieves documents based 
-on semantic similarity rather than exact term overlap. 
-Embeddings were normalized so that inner-product similarity 
-is equivalent to cosine similarity.
+For dense retrieval, we used the pretrained \texttt{all-MiniLM-L6-v2}
+Sentence-BERT bi-encoder \cite{wang2020minilm,reimers2019sentence}. The model
+encodes queries and paragraphs into 384-dimensional dense embeddings, so it
+retrieves documents based on semantic similarity rather than exact term
+overlap. Embeddings are normalized, so inner-product similarity is equivalent
+to cosine similarity.
 
-The model was fine-tuned using 5,138 query-positive
-paragraph pairs with MultipleNegativesRankingLoss,
-which treats the positive passages associated with other
-queries in the same batch as negatives. This allows the
-model to learn to distinguish relevant passages from
-other passages without requiring separately mined
-hard negatives. Training used a batch size of 
-16, a learning rate of $2 \times 10^{-5}$, and five
-epochs. We evaluated retrieval performance after each epoch
-using nDCG@10 on the validation queries. The checkpoint
-from epoch 2 achieved the highest validation nDCG@10
-of 0.671 and was selected for the final retrieval
-experiments, rather than using the checkpoint from
-the fifth and final epoch.
+The model was fine-tuned on the 5,138 training triples
+(Section~\ref{sec:training-data}) with MultipleNegativesRankingLoss, in
+which each query's positive paragraph must outscore its BM25 hard negative
+and every other paragraph in the batch. Training used a batch size of 32,
+a learning rate of $2 \times 10^{-5}$, and up to five epochs; validation
+nDCG@10 was computed every 50 steps, training stopped after three
+evaluations without improvement, and the best checkpoint (step 250,
+epoch 1.55) was kept.
 
-We indexed 2,275,547 paragraph embeddings using
-FAISS \cite{johnson2019billion}. We used
-\texttt{IndexFlatIP}, which performs exact
-inner-product search without approximating nearest
-neighbors. Because the embeddings were normalized,
-ranking by inner product is equivalent to ranking
-by cosine similarity.
+We indexed 2,275,547 paragraph embeddings with FAISS \cite{johnson2019billion}
+using \texttt{IndexFlatIP}, which performs exact inner-product search. Each
+query is encoded with the same bi-encoder, and the index returns the
+highest-scoring paragraphs.
 
 \subsection{Paper Ranking}
 \label{sec:maxp}
-% TODO: neural models index paragraphs only. Each paper is scored by its
-%   best paragraph (MaxP, \cite{dai2019deeper}) among the top 2,000 retrieved
-%   paragraphs; keep the top 100 papers. BM25 papers still use the Part 1
-%   paper index. Note why 2,000 (enough to fill 100 distinct papers).
+Our neural models index paragraphs only, so paper rankings are built from
+paragraph rankings with MaxP \cite{dai2019deeper}: each paper is scored by
+its best-scoring retrieved paragraph,
+\begin{equation}
+    \text{score}(p) = \max_{d \in p \,\cap\, R_q} s(q, d),
+\end{equation}
+where $s(q,d)$ is the model's score for paragraph $d$ and $R_q$ is the set
+of paragraphs retrieved for query $q$. We retrieve the top 2,000 paragraphs,
+map each to its paper, and walk down the list keeping the first occurrence
+of each paper; since the list is sorted by score, a paper's first occurrence
+is its best paragraph. We stop at 100 distinct papers. Retrieval goes far
+deeper than 100 because one paper often has several paragraphs near the top
+of the ranking; at a depth of 2,000, every Study query yielded 100 distinct
+papers. Papers with no paragraph in the top 2,000 are not ranked.
+The BM25 baseline keeps its own full-paper index; in
+Section~\ref{sec:vs-bm25} we also rank papers with BM25 by MaxP to separate
+the effect of MaxP from that of neural matching.
 
 \subsection{Rank Fusion}
 \label{sec:rrf}
@@ -334,13 +359,6 @@ and is not among our submitted Test runs.
 
 \subsection{Evaluation Setup}
 \label{sec:eval}
-% KEEP Part 1 text: nDCG equation, MRR, P@k, lenient vs strict, 238 queries
-%   for strict, two-sided paired t-test p < 0.05 with ranx.
-% ADD: Recall@100.
-% REVISE the comparison list: all pairs of BM25 / Dense / SPLADE;
-%   zero-shot vs fine-tuned for each neural model; RRF vs its components.
-% REVISE query-set roles: Train for BM25 tuning and neural training/validation;
-%   Study for all results; Test for submitted runs and annotation.
 We evaluate each run's top 100 results with six metrics: nDCG, nDCG@5, MRR, 
 P@5, P@10, and Recall@100, computed with ranx~\cite{bassani2022ranx}. For a 
 ranking with relevance grades 
@@ -382,6 +400,10 @@ and manual annotation (Section~\ref{sec:annotation}).
 
 \section{Evaluation Results}
 \label{sec:results}
+This section reports how the neural models trained (Section~\ref{sec:training}), 
+their effectiveness on the Study queries, including the effects of fine-tuning, 
+rank fusion, and query difficulty (Sections~\ref{sec:effectiveness}--\ref{sec:difficulty}), 
+and each model's cost (Section~\ref{sec:efficiency}).
 
 \subsection{Training}
 \label{sec:training}
@@ -392,22 +414,23 @@ and manual annotation (Section~\ref{sec:annotation}).
     \caption{SPLADE.}
   \end{subfigure}
   \begin{subfigure}{\columnwidth}
-    \includegraphics[width=\linewidth]{training_dense_final.png}
+    \includegraphics[width=\linewidth]{training_dense_run1.png}
     \caption{Dense (MiniLM).}
   \end{subfigure}
-  \caption{Training curves for SPLADE and Dense (MiniLM), \
-  showing training loss and validation performance. Dashed lines 
-  indicate the selected checkpoints.}
+  \caption{Training and validation loss and validation nDCG@10 for each model; 
+  the dashed line marks the selected (best) checkpoint.
+  }
   \label{fig:training}
 \end{figure}
 
-As shown in Figure~\ref{fig:training}, Dense training loss generally 
-decreased throughout the five epochs, although there were some 
-fluctuations. Validation nDCG@10 reached its highest value of approximately 
-0.671 at epoch 2. Even though training loss continued to 
-decrease after epoch 2, we did not see any further improvement in validation 
-nDCG@10. This shows that continuing to train the model did not necessarily 
-improve its retrieval performance.
+Figure~\ref{fig:training} shows the training curves. For SPLADE,
+validation loss fell sharply in the first third of an epoch and reached
+its minimum at step 300 (epoch 1.86), where validation nDCG@10 also
+peaked at 0.644, up from 0.566 for the zero-shot model; early stopping
+ended training at about epoch 2.8. Fine-tuning also made SPLADE less sparse: 
+the average number of active terms rose from 103 to 203 per query and from 
+184 to 363 per paragraph.
+
 \subsection{Effectiveness}
 \label{sec:effectiveness}
 \begin{table*}[t]
@@ -435,19 +458,19 @@ improve its retrieval performance.
   \end{tabular}
 \end{table*}
 
-For Dense retrieval, we observed different results between paper-level and
-paragraph-level retrieval. On papers, Dense achieved an nDCG of 0.640 
-compared to 0.582 for BM25, representing a statistically significant 
-improvement. However, on paragraphs, Dense achieved an nDCG of 0.447 compared 
-to 0.474 for BM25. This difference was not statistically significant. 
-
-These results suggest that Dense retrieval was more effective at identifying
-relevant papers than ranking individual relevant paragraphs. One possible 
-explanation is our MaxP paper-ranking approach, which uses the highest-scoring 
-retrieved paragraph to represent each paper. This allows a paper to rank highly
-even when only one of its paragraphs closely matches thequery. However, strong 
-paper-level retrieval does not necessarily indicate that the model consistently 
-ranks the most relevant individual paragraphs highly. 
+Table~\ref{tab:main} compares the three models. SPLADE is the most
+effective single model on both tasks. On papers, both neural models
+significantly outperform BM25 on nDCG, nDCG@5, MRR, P@5, and both strict
+metrics, with SPLADE raising nDCG@5 from 0.514 to 0.631, and SPLADE is
+also significantly better than Dense on nDCG@5, P@5, and P@10. On
+paragraphs the gains are much smaller: SPLADE scores higher than BM25 on
+every metric, but significantly only on Recall@100 (0.630 vs.\ 0.592) and
+strict P@5, while Dense falls slightly below BM25 on nDCG (0.447 vs.\
+0.474), with no significant difference between the two. SPLADE is
+significantly better than Dense on every paragraph metric except P@5 and
+Recall@100. Section~\ref{sec:neural-compare} discusses why the neural
+models gain more on papers than on paragraphs, and
+Section~\ref{sec:vs-bm25} separates the effect of MaxP.
 
 \subsection{Effect of Fine-Tuning}
 \label{sec:finetune}
@@ -478,21 +501,17 @@ neural model. For Dense retrieval, paper-level nDCG
 increased from 0.635 to 0.640, while paragraph-level
 nDCG decreased from 0.458 to 0.447. The zero-shot 
 Dense model also performed significantly better on
-paper-level P@5, scoring 0.166 compared to 0.156 for 
-the fine-tuned model ($p < 0.05$). This suggests that
+paper-level P@5 (0.166 vs.\ 0.156), and P@10 
+(0.090 vs.\ 0.084; $p< 0.05$). This suggests that
 fine-tuning did not consistently improve Dense
-retrieval on our Study queries. Although the Dense model 
-performed well during validation, we did not see the same 
-improvements on the Study queries. The checkpoint from epoch 2 
-had the highest validation nDCG@10, but fine-tuning did not significantly 
-improve the model's overall retrieval performance. This shows
-that better validation results do not always mean the
-model will perform better on unseen queries.
+retrieval on our Study queries. Although paper-level
+nDCG increased slightly, paragraph-level nDCG and
+paper-level P@5 and P@10 decreased. 
 
 SPLADE showed small improvements after fine-tuning,
 with paragraph-level nDCG increasing from 0.485 to
-0.494. What we see is that these improvements were 
-not really that statistically significant. Overall, 
+0.494. None of these differences were statistically 
+significant. Overall, 
 our results suggest that fine-tuning did not provide 
 a clear advantage over the pretrained models on the 
 Study query set.
@@ -525,9 +544,18 @@ Study query set.
     \bottomrule
   \end{tabular}
 \end{table*}
-% TODO text: adding Dense to BM25+SPLADE is significant on both collections,
-%   even though Dense alone is the weakest paragraph model. Note RRF is not
-%   one of the submitted Test runs.
+
+Table~\ref{tab:fusion} shows that fusion helps most on paragraphs. Fusing
+BM25 with SPLADE significantly improves over both on paragraph nDCG
+(0.531, vs.\ 0.494 for SPLADE) and nDCG@5, but on papers it is no better
+than SPLADE alone. Adding the dense model gives the best results on every
+metric for both collections, with paper nDCG of 0.701 and paragraph nDCG
+of 0.550. On paragraphs, RRF of all three models is significantly better
+than BM25, SPLADE, and RRF(BM25+SPLADE) on nearly every metric, even
+though the dense model alone is the weakest paragraph model. On papers,
+its gains over SPLADE are significant for nDCG, P@10, and Recall@100, but
+not for nDCG@5 or MRR. We used the standard $k = 60$ without tuning, and
+fusion is not among our submitted Test runs.
 
 \subsection{Query Difficulty}
 \label{sec:difficulty}
@@ -560,18 +588,28 @@ with fusion that we see a significant difference in nDCG (0.276 RRF vs.\ 0.187 B
 
 On paragraphs, BM25 remains the best single model on easy queries (0.676), 
 significantly ahead of the dense model (0.559) and numerically ahead of SPLADE 
-(0.627). Easy queries tend to reuse the wording of their source apragraph, which 
+(0.627). Easy queries tend to reuse the wording of their source paragraph, which 
 exact term matching rewards. SPLADE leads on medium queries (0.475 vs.\ 0.425 for 
 BM25, not significant), and fusion is significantly better than every single model 
 (0.547). On hard paragraph queries, all models score close to zero: 0.003 for BM25 
-and about 0.04 for the neural models. Both neural models are significantly better 
-than BM25 on nDCG, but none reliably places a judged relevant paragraph in its 
-top five. Incomplete judgments may contribute to this: in Part~1, BM25's top-ranked 
-paragraph was unjudged for every hard Study query. Our Test annotations (Section~\ref{sec:annotation}) 
+and about 0.04 for the neural models. The dense model is significantly better than BM25, 
+but no model reliably places a judged relevant paragraph in its top five. Incomplete 
+judgments may contribute to this: in Part~1, BM25's top-ranked paragraph was unjudged 
+for every hard Study query. Our Test annotations (Section~\ref{sec:annotation}) 
 give a fuller picture of how the models perform on hard queries.
 
 \subsection{Test Annotation}
 \label{sec:annotation}
+
+For each of the 250 Test queries we judged the top-ranked paragraph of our
+best Study model, fine-tuned SPLADE, using the same 0--2 scale and
+guidelines as in Part~1: \textit{relevant} (2), \textit{partially relevant}
+(1), or \textit{non-relevant} (0). Annotators saw the paragraph's original
+text, including equations, and the paper's title. For 79 queries (32\%),
+SPLADE's top paragraph was the one BM25 had ranked first in Part~1, so we
+reused its Part~1 grade; the remaining 171 were split evenly among the three
+of us (57 each), balanced by difficulty. 
+
 \begin{table}[t]
   \caption{Grades of the top-ranked paragraph for the 250 Test queries,
     by difficulty: fine-tuned SPLADE (Part~2) and BM25 (Part~1). For 79
@@ -597,9 +635,15 @@ give a fuller picture of how the models perform on hard queries.
     \bottomrule
   \end{tabular}
 \end{table}
-% TODO: process (batches split among three annotators, Part 1 judgments reused
-%   where the same pair recurred, class criteria), breakdown by difficulty,
-%   how often each model's top result was unjudged in Study.
+
+SPLADE's top paragraph is at least partially relevant for 203 queries (81\%),
+against 197 (79\%) for BM25, and fully relevant for 113 (45\%), against 104
+(42\%) (Table~\ref{tab:annotation}). The gain comes from hard queries, where
+SPLADE's top paragraph is relevant for 32 of 50 against 22 for BM25, while
+BM25 stays slightly ahead on easy queries (70 vs.\ 66 of 75), the same
+pattern as in the Study results (Section~\ref{sec:difficulty}). These counts
+are descriptive: each model has one judged paragraph per query, and the two
+sets of judgments were made in different phases of the project.
 
 \subsection{Efficiency}
 \label{sec:efficiency}
@@ -624,15 +668,13 @@ give a fuller picture of how the models perform on hard queries.
     \bottomrule
   \end{tabular}
 \end{table}
-% TODO: also training time per model; note neural paper retrieval costs a
-%   2,000-paragraph search + MaxP.
 BM25 is by far the cheapest model (Table~\ref{tab:efficiency}): it builds its 
 paragraph index in under three minutes on the CPU and answers a paragraph query 
 in 62\,ms, against 230\,ms for the dense model and 491\,ms for SPLADE. Neural 
 paper retrieval costs about as much as paragraph retrieval, since it is a 
 2,000-paragraph search followed by MaxP (Section~\ref{sec:maxp}). For the dense 
 model the two latencies are identical, because exact search compares the query 
-with all 2.28 million paragraph vectors whatever the depth; this brute-foce CPU 
+with all 2.28 million paragraph vectors whatever the depth; this brute-force CPU 
 search, not query encoding, accounts for most of its latency, and an approximate 
 or GPU index would reduce it. SPLADE is the slowest model even though it searches 
 only the columns of its query terms: fine-tuned queries activate about 200 terms, 
@@ -651,51 +693,40 @@ Fusing all three models would cost the sum of their latencies, about 0.8\,s per 
 if run one after another. Finally, all times come from single runs on a shared server 
 and should be read as approximate.
 
-%======================================================================
 \section{Results Analysis}
 \label{sec:analysis}
+We now examine why the models perform as they do: how SPLADE and the dense model 
+differ, what the neural models gain over BM25 and where that gain comes from, 
+example queries on which they succeed and fail, and why fine-tuning and fusion had 
+the effects they did. We close with a summary of each system's strengths and 
+weaknesses.
 
 \subsection{Comparing the Neural Models}
 \label{sec:neural-compare}
-As shown in Table~\ref{tab:main}, SPLADE outperformed Dense
-retrieval on both papers and paragraphs. For paper retrieval,
-SPLADE managed an nDCG of 0.671 compared to 0.640 for Dense.
-For paragraph retrieval, SPLADE achieved an nDCG of 0.494
-compared to 0.447 for Dense. The difference in paragraph-level
-nDCG was statistically significant.
+As we see in Table~\ref{tab:main}, SPLADE performed better
+than Dense retrieval on both papers and paragraphs. For paper
+retrieval, SPLADE was able to achieve an nDCG of 0.671 compared
+to 0.640 for Dense. For paragraph retrieval, SPLADE also 
+performed better, with an nDCG of 0.494 compared to 0.447. The
+differences in paragraph-level nDCG were statistically significant.
 
-One possible explanation is how the two models represent text.
-SPLADE uses vocabulary-based representations that can preserve
-important technical terms while also expanding beyond exact
-word matches. This may explain why SPLADE performed better than Dense
-on our collection. Scientific papers often contain
-specific technical terms that are important for finding
-relevant information. While Dense retrieval is useful
-for recognizing similar meanings between queries and
-paragraphs, it may not always recognize the importance
-of these technical terms. SPLADE's ability to preserve
-these terms while also expanding beyond exact word
-matches may have given it an advantage.
+One possible explanation is how the two models represent text. SPLADE
+uses vocabulary-based representations that can preserve important 
+technical terms while also expanding beyond exact word matches. Dense
+retrieval represents each paragraph using a 384-dimensional embedding, 
+which helps capture semantic similarity but may lose some specific
+technical information. 
 
-Dense retrieval also outperformed the original BM25 baseline
-on papers, but not on paragraphs. This improvement
-may be because of the MaxP paper-ranking approach and not
-the dense retrieval itself. As shown in Table~\ref{tab:maxp}, 
-when BM25 also used MaxP, it achieved a paper-level nDCG of 
+Dense retrieval also outperformed the original BM25 baseline on papers,
+but not on paragraphs. This improvement may come from the MaxP
+paper-ranking approach rather than from dense retrieval itself: as shown
+in Table~\ref{tab:maxp}, BM25 with MaxP achieved a paper-level nDCG of
 0.645 compared to 0.640 for Dense, with no statistically significant
-difference between the models. These results suggest that the MaxP 
-ranking approach played an important role in Dense retrieval's 
-improvement over the original BM25 baseline. Since BM25-MaxP performed
-similarly to Dense, we cannot attribute the improvement
-to the Dense model alone.
+difference between the models. Since BM25-MaxP performed similarly to
+Dense, we cannot attribute the improvement to the Dense model alone.
 
 \subsection{Comparison with the BM25 Baseline}
 \label{sec:vs-bm25}
-% TODO: revisit Part 1 query 2011 (heart rhythm / wrist-worn optical sensors
-%   vs arrhythmias / PPG / ECG / smartwatch). BM25 had none of the paper's
-%   judged paragraphs in its top 100. Report Dense and SPLADE ranks (awk check
-%   on the Study paragraph runs, like query 2500).
-% TODO: per-query win/loss counts vs BM25 (how many queries each model helps/hurts).
 \begin{table}[t]
   \caption{Paper retrieval on Study queries when BM25 also ranks papers
     by their best paragraph (BM25-MaxP), as the neural models do. The
@@ -765,15 +796,6 @@ in Table~\ref{tab:difficulty} hide individual successes of this kind.
 
 \subsection{Successful Retrieval Cases}
 \label{sec:successes}
-% Test query 2500: ``What factors regarding the heterogeneity of clients
-%   influence the utility of regulating order flows in logistics services?''
-% Paragraph 2409.05061_153 (graded 2): ``Insight 4: The potential gains of
-%   demand management increase with the level of heterogeneity between the
-%   customer types ...''
-% Ranks: SPLADE 1, Dense 22, BM25 not in top 100. Only ``heterogeneity'' is
-%   shared; order flows = demand management, utility = gains, clients =
-%   customer types. TODO: optionally show SPLADE's top expansion terms for the
-%   query to show *how* it bridged the gap.
 In order to properly understand where neural models succeed compared to the BM25 
 baseline, we investigate some example queries from the collection. Test query 
 2500 shows how SPLADE bridges vocabulary mismatch: \textit{``What factors 
@@ -798,14 +820,6 @@ misses entirely.
 
 \subsection{Failure Cases}
 \label{sec:failures}
-% TODO pick one SPLADE top-1 graded 0 that matches on vocabulary only, e.g.
-%   ``resampling'' (stability selection vs particle filters) or ``weather''
-%   (climate vs image restoration). Same shared-word-different-field error as
-%   BM25 in Part 1 (``epsilon'', ``independent'', ``influence'').
-% TODO second failure type: answers lost in dropped equations (math removal),
-%   seen repeatedly during annotation.
-% TODO: incomplete judgments again -- how often were top neural results
-%   unjudged in Study?
 SPLADE's top paragraph was judged non-relevant for 47 of the 250 Test queries 
 (Section~\ref{sec:annotation}). Four patterns account for most of them.
 
@@ -856,12 +870,10 @@ which may not have been enough to make a noticeable improvement
 over the original models. This could be an explanation of why
 we saw only small changes in retrieval performance after fine-tuning.
 
-Another possible factor is how the training data was prepared. For 
-SPLADE, hard negatives were selected using BM25 rankings, which may 
-have limited the model's exposure to mistakes from its own retrieval 
-results. For Dense retrieval, we used in-batch negatives rather than 
-directly training on the BM25-selected negatives. This may have limited
-the variety of difficult examples the model encountered. 
+Another possible factor is how the training data was prepared. Both
+models were trained against hard negatives selected by BM25, so they
+learned to separate relevant paragraphs from BM25-style distractors
+rather than from their own mistakes.
 
 Also, our relevance judgements were limited, meaning some paragraphs
 treated as negative examples may have actually been relevant. We attempted
@@ -911,14 +923,7 @@ Finally, RRF achieved the best overall performance by combining the rankings
 from all three models. This approach also required running multiple retrieval
 systems, increasing computational cost compared to using a single model. 
 
-%======================================================================
 \section{Conclusion}
-% TODO: summary of findings (SPLADE best single model, neural > BM25 mainly
-%   on papers, fine-tuning not significant, RRF significantly best).
-% Future work: model-mined (self) hard negatives or distillation from a
-%   cross-encoder; a cross-encoder reranker on the fused top 100; better
-%   math/equation handling in extraction; learned fusion weights or a tuned k;
-%   larger or domain-adapted (scientific) encoders.
 We extended our BM25 system with learned sparse and dense retrieval over arXiv 
 paragraphs. SPLADE was the most effective single model, and both neural models 
 significantly outperformed BM25 on paper retrieval, but an ablation showed that 

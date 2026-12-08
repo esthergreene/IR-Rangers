@@ -1,0 +1,52 @@
+{
+  "created": "2026-12-04T15:01:15+00:00",
+  "prompt_version": "v1",
+  "settings": {
+    "seed": 42,
+    "per_label": 1,
+    "min_relevance": 2,
+    "min_words": 40,
+    "max_words": 120,
+    "min_letter_fraction": 0.7,
+    "allow_math": false,
+    "allow_citations": false
+  },
+  "inputs": {
+    "queries": "data/raw/Train.json",
+    "qrels": "data/raw/Train_paragraph_qrel.tsv",
+    "cleaning": "data/processed_neural/preprocessing_config.yaml"
+  },
+  "counts": {
+    "queries": 2000,
+    "paragraphs_requested": 2445,
+    "paragraphs_found": 2445,
+    "pool": {
+      "Easy": 119,
+      "Medium": 218,
+      "Hard": 95
+    }
+  },
+  "examples": [
+    {
+      "query_id": "324",
+      "label": "Easy",
+      "query": "What is the relationship between time-series data components and the spatial and temporal domains in the context of the multivariate Fourier transform?",
+      "doc_id": "2408.08023_6",
+      "text": "To dynamically capture the contemporaneous and time-lagged causal structures of the observed variables, we establish the equivalence between the convolution of the space-domain (contemporaneous) and time-domain (time-lagged) components, and the multivariate Fourier transform (the underlying generative mechanism) of time-series data."
+    },
+    {
+      "query_id": "1216",
+      "label": "Medium",
+      "query": "In the context of supergravity, how does the interaction between perturbing fields and the black hole environment affect the overall mass calculations used to determine if BPS solutions are stable?",
+      "doc_id": "2408.11529_120",
+      "text": "This cannot be the complete story. In particular, BPS black holes in supergravity must be stable. The catch is that, as we develop in this article, fluctuating fields couple non-trivially to the black hole background. Our analysis in the next section will recast the non-minimal couplings as additional contributions to the effective mass, and then apply the bound (5.40) on the aggregate."
+    },
+    {
+      "query_id": "1028",
+      "label": "Hard",
+      "query": "In models of collapsing stellar cores, why might gaseous components be omitted when computing gravity, and how does stellar feedback influence this factor?",
+      "doc_id": "2408.03990_75",
+      "text": "The calculations of the gravitational potentials do not include the gravitational potential of the gas, as this was only present in the SPH simulations, and not in our synthetic datasets or core fragmentation simulations. We would expect that the gas might contribute to the potentials in the SPH control runs, but in the simulations with feedback, the massive stars clear out gas from their vicinities."
+    }
+  ]
+}

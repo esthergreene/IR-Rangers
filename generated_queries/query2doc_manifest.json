@@ -1,0 +1,43 @@
+{
+  "updated": "2026-12-04T16:58:38+00:00",
+  "prompt_version": "v1",
+  "model": {
+    "model": "Qwen/Qwen2.5-3B-Instruct",
+    "revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+    "commit": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+    "dtype": "float16",
+    "device": "cuda:0",
+    "transformers": "5.22.2",
+    "generation_defaults": {
+      "do_sample": true,
+      "temperature": 0.7,
+      "top_k": 20,
+      "top_p": 0.8,
+      "repetition_penalty": 1.05,
+      "pad_token_id": 151643,
+      "bos_token_id": 151643,
+      "eos_token_id": [
+        151645,
+        151643
+      ],
+      "transformers_version": "5.22.2"
+    }
+  },
+  "max_new_tokens": 128,
+  "system_prompt": "You write passages from arXiv research papers. Given a question, write one paragraph, as it would appear in a paper, that answers it. Use the technical terminology a paper on this topic would use. Describe any mathematics in words rather than equations. Write only the paragraph: no title, no preamble, no bullet points.",
+  "fewshot_examples": "generated_queries/fewshot_examples.json",
+  "query_sets": {
+    "study": {
+      "passages": 250,
+      "hit_limit": 90,
+      "mean_tokens": 109.6,
+      "generation_seconds": 481.3
+    },
+    "test": {
+      "passages": 250,
+      "hit_limit": 86,
+      "mean_tokens": 106.9,
+      "generation_seconds": 469.9
+    }
+  }
+}
