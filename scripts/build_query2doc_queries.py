@@ -9,6 +9,11 @@ through --query-file and otherwise runs unchanged.
 Reads generated_queries/query2doc_<set>.jsonl and writes 
 generated_queries/query2doc_expanded_<set>_r<repeats>.json. 
 Each entry keeps the original query next to the expanded one.
+
+With --passage-only, the query is just the generated passage, with no copies of
+the original query. That is the simple form of HyDE for dense retrieval: the
+encoder embeds the hypothetical answer instead of the question. Writes
+generated_queries/hyde_passage_<set>.json.
 """
 import argparse 
 import json 
@@ -31,6 +36,7 @@ def parse_args():
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH, help="query2doc config (default: config/query2doc.yaml)")
     parser.add_argument("--queries", nargs="+", choices=sorted(QUERY_FILES), default=["study", "test"], help="Query sets to expadn (default: study test)")
     parser.add_argument("--repeats", type=int, default=None, help="Times to repeat the query (default: expansion.query_repeats from the config)")
+    parser.add_argument("--passage-only", action="store_true", help="Use only the passage as the query (HyDE, passage-only); ignores --repeats")
     return parser.parse_args()
 
 def main():
@@ -59,14 +65,23 @@ def main():
         for query in queries:
             passage = passages[query.query_id]["passage"]
             empty += not passage.strip()
+            if args.passage_only:
+                # An empty passage would make an empty query, so fall back to
+                # the original query (the count of these is printed below).
+                text = passage.strip() or query.text
+            else:
+                text = expand_query(query.text, passage, repeats)
             expanded.append({
                 "query_id": query.query_id, 
-                "query": expand_query(query.text, passage, repeats), 
+                "query": text, 
                 "label": query.label, 
                 "original_query": query.text,
             })
 
-        output = output_dir / f"query2doc_expanded_{query_set}_r{repeats}.json"
+        if args.passage_only:
+            output = output_dir / f"hyde_passage_{query_set}.json"
+        else:
+            output = output_dir / f"query2doc_expanded_{query_set}_r{repeats}.json"
         with open(output, "w", encoding="utf-8") as f:
             json.dump(expanded, f, indent=2, ensure_ascii=False)
             f.write("\n")

@@ -35,7 +35,7 @@ COLLECTIONS = ["paper", "paragraph"]
 DEFAULT_MODELS = ["bm25", "dense", "sparse"] # BM25 first, so it gets letter "a" in the tables
 GRADED_METRICS = ["ndcg", "ndcg@5", "mrr", "precision@5", "precision@10", "recall@100"]
 STRICT_METRICS = ["mrr", "precision@5"]
-DISPLAY_NAMES = {"bm25": "BM25", "tfidf": "TF-IDF", "dense": "Dense", "sparse": "SPLADE", "sparse_zeroshot": "SPLADE (zero-shot)", "query2doc": "query2doc"}
+DISPLAY_NAMES = {"bm25": "BM25", "tfidf": "TF-IDF", "dense": "Dense", "sparse": "SPLADE", "sparse_zeroshot": "SPLADE (zero-shot)", "query2doc": "query2doc", "hyde": "HyDE", "hyde_passage": "HyDE (passage only)"}
 
 RRF_PREFIX = "rrf:"
 

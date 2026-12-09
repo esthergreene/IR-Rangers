@@ -19,3 +19,4 @@ faiss-cpu>=1.8
 
 # Part 3: LLM-Based
 accelerate
+scikit-learn  # weighted Cohen's kappa for the LLM judge (also installed with sentence-transformers)
