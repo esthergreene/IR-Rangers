@@ -58,7 +58,8 @@ model of at most 4 billion parameters. query2doc
 (Section~\ref{sec:query2doc}) expands each query with a generated passage
 and searches with BM25;
 % TODO Esther: one clause on your model, with \S\ref{...}
-% TODO Courtney: one clause on your model, with \S\ref{...}
+For our final model, we used HyDE (Section~\ref{sec:hyde}), which generates a passage for 
+each query and encodes it with a dense bi-encoder to search a dense index of paragraphs.
 
 
 \subsection{Preprocessing}
@@ -267,18 +268,38 @@ by the paper index directly rather than through their paragraphs.
 %TODO: Insert other model's sections here
 \subsection{Dense Retrieval with HyDE}
 \label{sec:hyde}
-% TODO Courtney: what HyDE does and how it differs from query2doc (the generated 
-% passage is embedded and searched densely rather than appended to the query for 
-% BM25); cite the HyDE paper (add its entry to references.bib).
+Hypothetical Document Embeddings or HyDE for short is a LLM-based model that writes
+hypothetical passages for a given query ~\cite{gao2023hyde}. The difference between 
+HyDE and query2doc lies in theway the generated passage is used. Query2doc appends t
+he LLM generated passage to the orginal query. HyDE will encode the passage with a 
+dense bi-encoder and will searches with the resulting vector. Doing this creates 
+passages with important key vocabulary that will be in a real answer. This allows 
+its embeddeding to be closer to the actual real relevant documents. 
 
 \paragraph{Generation.}
-% TODO Courtney: LLM and revision (open weights, <= 4B), prompt, decoding,
-% number of passages per query, max tokens.
+Our implementation of HyDE uses the same Qwen2.5-3B-Instruct model and prompt as query2doc,
+thus allowing us to reuses the same passages. By reusing the same passages, it reduces the
+cost of generation and makes our model reproducible. We decoded greedily with at most 128 
+new tokens. We used eight sample passages for each query, as Gao et al. do, but we only 
+used one passage per query for our final model. This way we can ensure that both Query2Doc 
+and HyDE see identical text.
 
 \paragraph{Encoding and retrieval.}
-% TODO Courtney: encoder (fine-tuned dense model from Part 2, or zero-shot),
-% how passages and query are combined into one vector, the index searched,
-% and paper ranking via MaxP (Section~\ref{sec:maxp}).
+We encode our HyDE model with a fine-tuned bi-encoder \texttt{all-MiniLM-L6-v2}, which was 
+used in Part 2 of our project. We search the existing FAISS paragraph index, allowing us to
+not need new training or indexing reducing the cost of our model. Reusing our existing 
+preprocessing cleaning steps (Section~\ref{sec:preprocessing}) we then encode both the
+query and the passage into unit vectors $\mathbf{v}_q$ and $\mathbf{v}_{d'}$. The search 
+vector is the mean of the two vectors, renormalized to unit length:
+\begin{equation}
+  \mathbf{v} = \frac{\mathbf{v}_q + \mathbf{v}_{d'}}{\lVert \mathbf{v}_q + \mathbf{v}_{d'} \rVert}.
+  \label{eq:hyde}
+\end{equation}
+We index stores the normalized paragraphs embeddings and is searched by the resulting inner 
+product. This keeps the scores as cosine similarities. In addition, by keeping the query vector
+we can attach the search to a user's query or question, even if the passage drifts off topic. 
+We retrieve the top 100 results directly for our paragraph runs, and for our paper runs we 
+retrieve the top 2,000 paragraphs and rank papers with MaxP (Section~\ref{sec:maxp}), as SPLADE does.
 
 \subsection{LLM Reranking}
 \label{sec:rerank}
@@ -651,11 +672,55 @@ feedback.
 
 \subsection{HyDE}
 \label{sec:analysis-hyde}
-% TODO Courtney. Suggested, to parallel query2doc (don't need all of these if low on time):
-% \subsubsection{Where It Helps}                        (by difficulty label)
-% \subsubsection{Sensitivity to ...}                    (e.g., number of passages)
-% \subsubsection{Successful and Failed Retrievals}      (one of each)
-% \subsubsection{Strengths, Weaknesses, and Future Work}
+
+\subsubsection{Comparison with Dense Retrieval}
+HyDE differs from the fine-tuned dense model of Part 2 only in its search
+vector, so comparing the two we can see the impact of HyDE's methology. 
+The table below shows the results for papers and paragraphs.:
+\begin{table*}[t]
+  \caption{Comparsion of Dense and HyDE. Superscripts mark a significant
+    improvement over the model with that letter (paired t-test, $p < 0.05$).}
+  \label{tab:main}
+  \small
+  \begin{tabular}{llrrrrrrrr}
+    \toprule
+    & & & & & & & & \multicolumn{2}{c}{Strict} \\
+    \cmidrule(lr){9-10}
+    & Model & nDCG & nDCG@5 & MRR & P@5 & P@10 & R@100 & MRR & P@5 \\
+    \midrule
+    \multicolumn{10}{l}{\emph{Papers}} \\
+    a & Dense & 0.640 & 0.592& 0.631 & 0.156 & 0.084 & 0.807 & 0.606 & 0.141 \\
+    b & HyDE & 0.669$^{a}$ & 0.615 & 0.648 & 0.165 & 0.094$^{a}$ & 0.859$^{a}$ & 0.636$^{a}$ & 0.151$^{a}$ \\
+    \midrule
+    \multicolumn{10}{l}{\emph{Paragraphs}} \\
+    a & Dense & 0.640 & 0.592& 0.631 & 0.156 & 0.084 & 0.807 & 0.606 & 0.141 \\
+    b & HyDE & 0.473$^{a}$ & 0.384 & 0.496 & 0.174 & 0.114$^{a}$ & 0.651$^{a}$ & 0.438 & 0.114 \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+The results show that HyDE significantly improves over dense on papers, but as much not on paragraphs. 
+This suggests that the passage generated by the LLM is more effective in enhancing the retrieval of 
+relevant papers than paragraphs. The dense retrieval approach of HyDE allows for better representation 
+of the query and passage, leading to improved ranking of relevant documents.
+
+\paragraph{Success: supplying the field's vocabulary.} Query 2208 asks,
+\emph{``How does the value of a parameter such as the size of a clique or
+independent set affect the difficulty of visually verifying a proof?''}
+Our Dense model ranks the relevant paper (grade 2) 87th whereas HyDE ranks it first.
+This raises nDCG from 0.155 to 1.000.
+
+\paragraph{Failure: diluting a specific query.} Query 2224 asks how
+\emph{``the star formation rate in the inner portion of the Eastern tidal
+feature of F0083''} changes over time. Our Dense model ranks the relevant paragraph
+second. However our HyDE ranks it 14th, lowering nDCG from 0.631 to 0.256.
+
+\subsubsection{Strengths and Weaknesses}
+The strength of our HyDE implementation was that it required no additional training or indexing. 
+There are no need for extra generation beyond what query2doc already did. It also limits the 
+number of encoder calls to only one additional call per query. This makes it efficient and easy to implement.
+
+Our implementation fails in the sense that it does not improve over the dense model on paragraphs.
+It directly inherits the errors of passages generated by the LLM, which can be off-topic or misread the query.
 
 \subsection{LLM Reranking}
 \label{sec:analysis-rerank}
