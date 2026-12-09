@@ -58,8 +58,8 @@ model of at most 4 billion parameters. query2doc
 (Section~\ref{sec:query2doc}) expands each query with a generated passage
 and searches with BM25;
 % TODO Esther: one clause on your model, with \S\ref{...}
-For our final model, we used HyDE (Section~\ref{sec:hyde}), which generates a passage for 
-each query and encodes it with a dense bi-encoder to search a dense index of paragraphs.
+HyDE (Section~\ref{sec:hyde}) generates a passage for each query and encodes it
+with a dense bi-encoder to search a dense index of paragraphs.
 
 
 \subsection{Preprocessing}
@@ -280,8 +280,9 @@ its embeddeding to be closer to the actual real relevant documents.
 Our implementation of HyDE uses the same Qwen2.5-3B-Instruct model and prompt as query2doc,
 thus allowing us to reuses the same passages. By reusing the same passages, it reduces the
 cost of generation and makes our model reproducible. We decoded greedily with at most 128 
-new tokens. We used eight sample passages for each query, as Gao et al. do, but we only 
-used one passage per query for our final model. This way we can ensure that both Query2Doc 
+new tokens. Gao et al.\ average the embeddings of eight sampled passages per query, and
+our code supports several passages per query, but our runs reuse the single greedy passage
+generated for query2doc, with the same model, prompt, and decoding. This way, query2doc
 and HyDE see identical text.
 
 \paragraph{Encoding and retrieval.}
@@ -360,7 +361,8 @@ averaged over the 238 Study queries that have at least one grade-2 document.
 We test differences between runs with a two-sided paired Student's t-test over 
 queries at $p < 0.05$, using ranx, between every pair of runs in a table: BM25, 
 SPLADE, and our three Part~3 models, and, in the fusion ablation, the two fused 
-runs. To compare query2doc with BM25 within a difficulty label, we also use a 
+runs. We also compare HyDE with the fine-tuned dense model of Part~2 that it
+builds on (Table~\ref{tab:hyde-dense}). To compare query2doc with BM25 within a difficulty label, we also use a 
 two-sided sign test over the queries whose score changed. We do not correct for 
 multiple comparisons, so some individual significant differences may be due to 
 chance; we therefore emphasize differences that are consistent across metrics 
@@ -401,13 +403,15 @@ Part~2 models (Section~\ref{sec:fusion-results}), and each model's cost
     \midrule
     \multicolumn{10}{l}{\emph{Papers}} \\
     a & BM25      & 0.582 & 0.514 & 0.544 & 0.137 & 0.080 & 0.803 & 0.535 & 0.124 \\
-    b & SPLADE    & \textbf{0.671}$^{ac}$ & \textbf{0.631}$^{ac}$ & \textbf{0.658}$^{ac}$ & \textbf{0.167}$^{ac}$ & \textbf{0.090}$^{a}$ & \textbf{0.825} & \textbf{0.645}$^{ac}$ & \textbf{0.151}$^{ac}$ \\
+    b & SPLADE    & \textbf{0.671}$^{ac}$ & \textbf{0.631}$^{ac}$ & \textbf{0.658}$^{ac}$ & \textbf{0.167}$^{ac}$ & 0.090$^{a}$ & 0.825 & \textbf{0.645}$^{ac}$ & \textbf{0.151}$^{ac}$ \\
     c & query2doc & 0.600$^{a}$ & 0.533$^{a}$ & 0.562$^{a}$ & 0.142 & 0.087$^{a}$ & 0.822$^{a}$ & 0.555$^{a}$ & 0.129 \\
+    d & HyDE      & 0.669$^{ac}$ & 0.615$^{ac}$ & 0.648$^{ac}$ & 0.165$^{ac}$ & \textbf{0.094}$^{a}$ & \textbf{0.859}$^{a}$ & 0.636$^{ac}$ & \textbf{0.151}$^{ac}$ \\
     \midrule
     \multicolumn{10}{l}{\emph{Paragraphs}} \\
     a & BM25      & 0.474 & 0.416 & 0.516 & 0.174 & 0.107 & 0.592 & 0.450 & 0.115 \\
-    b & SPLADE    & \textbf{0.494} & \textbf{0.434} & \textbf{0.539} & \textbf{0.190} & \textbf{0.116} & \textbf{0.630}$^{a}$ & \textbf{0.484} & \textbf{0.135}$^{a}$ \\
+    b & SPLADE    & \textbf{0.494} & \textbf{0.434}$^{d}$ & \textbf{0.539} & \textbf{0.190} & \textbf{0.116} & 0.630$^{a}$ & \textbf{0.484}$^{d}$ & \textbf{0.135}$^{ad}$ \\
     c & query2doc & 0.486 & 0.426 & 0.524 & 0.186$^{a}$ & 0.113$^{a}$ & 0.618$^{a}$ & 0.459 & 0.123 \\
+    d & HyDE      & 0.473 & 0.384 & 0.496 & 0.174 & 0.114 & \textbf{0.651}$^{a}$ & 0.438 & 0.114 \\
     \bottomrule
   \end{tabular}
 \end{table*}
@@ -427,6 +431,17 @@ every metric, but none of the differences is significant. By contrast, query2doc
 uses no training data and no new index, is thus not significantly different 
 from fine-tuned SPLADE on paragraphs or in paper recall, and falls behind it 
 at the top of paper rankings.
+
+HyDE is our strongest model on papers. It significantly improves over BM25 on
+every metric and over query2doc on every metric except P@10 and Recall@100,
+and it is not significantly different from SPLADE on any metric: its nDCG is
+0.669 against SPLADE's 0.671, and it has the highest P@10 (0.094) and
+Recall@100 (0.859) of all models. On paragraphs its advantage lies deeper in
+the ranking. Its Recall@100 of 0.651 is the highest of all models and
+significantly above BM25's, but its nDCG matches BM25's (0.473 vs.\ 0.474),
+and SPLADE is significantly better on nDCG@5, strict MRR, and strict P@5.
+Neither HyDE nor query2doc is significantly better than the other on any
+paragraph metric.
 
 \subsection{Query Difficulty}
 \label{sec:difficulty}
@@ -488,6 +503,13 @@ once at indexing time and at search time only encodes the short query. All
 times, including the Part~2 latencies, were measured on the same shared
 server (Intel Core i7-11700, 31~GiB of RAM, NVIDIA RTX A5000 with 24~GB)
 in single runs, and should be read as approximate.
+
+HyDE reuses query2doc's saved passages, so in our runs it adds only encoding
+and search: encoding the query and the passage and searching the dense index
+took 125.3\,ms per query.
+For an unseen query, HyDE would also need a passage generated first, which
+takes about 1.9\,s per query with the same model and settings, as measured
+for query2doc.
 
 \section{Results Analysis}
 \label{sec:analysis}
@@ -680,7 +702,7 @@ The table below shows the results for papers and paragraphs.:
 \begin{table*}[t]
   \caption{Comparsion of Dense and HyDE. Superscripts mark a significant
     improvement over the model with that letter (paired t-test, $p < 0.05$).}
-  \label{tab:main}
+  \label{tab:hyde-dense}
   \small
   \begin{tabular}{llrrrrrrrr}
     \toprule
@@ -707,23 +729,31 @@ of the query and passage, leading to improved ranking of relevant documents.
 \paragraph{Success: supplying the field's vocabulary.} Query 2208 asks,
 \emph{``How does the value of a parameter such as the size of a clique or
 independent set affect the difficulty of visually verifying a proof?''}
-Our Dense model ranks the relevant paper (grade 2) 87th whereas HyDE ranks it first.
-This raises nDCG from 0.155 to 1.000.
+On the paper collection, our Dense model ranks the relevant paper (grade 2) 87th,
+whereas HyDE ranks it first, raising nDCG from 0.155 to 1.000. The query never names
+its field, but the generated passage places it ``in graph theory contexts'' and
+describes the task as the ``cognitive load required for a human verifier,'' vocabulary
+that moves the search vector toward work on human verification of graph proofs.
 
 \paragraph{Failure: diluting a specific query.} Query 2224 asks how
 \emph{``the star formation rate in the inner portion of the Eastern tidal
 feature of F0083''} changes over time. Our Dense model ranks the relevant paragraph
-second. However our HyDE ranks it 14th, lowering nDCG from 0.631 to 0.256.
+second on the paragraph collection, but HyDE ranks it 14th, lowering nDCG from 0.631
+to 0.256. The model cannot know anything about F0083, so the passage describes star
+formation in general (``tidal forces,'' ``molecular clouds,'' ``metallicity gradients'').
+Averaged with the query at equal weight (Equation~\ref{eq:hyde}), this generic text
+dilutes the specific object the query names. The same passage also made this one of
+query2doc's worst paragraph queries, so one bad passage hurt both models.
 
 \subsubsection{Strengths and Weaknesses}
 The strength of our HyDE implementation was that it required no additional training or indexing. 
-There are no need for extra generation beyond what query2doc already did. It also limits the 
-number of encoder calls to only one additional call per query. This makes it efficient and easy to implement.
+Because it reuses query2doc's saved passages, in our runs it adds only encoding and
+search (Section~\ref{sec:efficiency}); for a new query, a passage would still have to be
+generated first. Beyond the dense model, it needs only one additional encoder call per query. This makes it efficient and easy to implement.
 
-Our implementation fails in the sense that it does not improve over the dense model on paragraphs.
-It directly inherits the errors of passages generated by the LLM, which can be off-topic or misread the query. 
-HyDE only reaches BM25s level of performance on paragraphs, which is not as good as the dense model. Our 
-SPLADE model is still the best performing model on paragraphs at nDCG@5 and other strict metrics.
+HyDE directly inherits the errors of passages generated by the LLM, which can be off-topic or misread the query. 
+HyDE improves on Dense but does not beat BM25 on paragraphs. Our SPLADE model is still the best performing model 
+on paragraphs at nDCG@5 and other strict metrics.
 
 \subsection{LLM Reranking}
 \label{sec:analysis-rerank}
