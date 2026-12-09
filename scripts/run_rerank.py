@@ -106,6 +106,8 @@ def main():
     parser.add_argument("--processed", default="data/processed")
     parser.add_argument("--limit-queries", type=int, default=None)
     parser.add_argument("--run-name", default="rerank")
+    parser.add_argument("--baseline", default=None)
+    parser.add_argument("--resume", action="store_true")
 
     args = parser.parse_args()
 
@@ -129,7 +131,9 @@ def main():
 
         queries = queries[:args.limit_queries]
 
-    baseline_path = output_dir / run_filename(args.collection, config["retrieval"]["baseline"], args.queries)
+    # lets us choose a different baseline without replacing our original results
+    baseline_name = args.baseline or config["retrieval"]["baseline"]
+    baseline_path = output_dir / run_filename(args.collection, baseline_name, args.queries)
     baseline = load_baseline(baseline_path)
     candidate_ids = set()
 
@@ -146,21 +150,56 @@ def main():
 
     documents = load_candidate_text(args.collection, candidate_ids, Path(args.processed))
 
+    # figures out where we're saving our results
+    run_name = args.run_name
+
+    if args.limit_queries is not None:
+        run_name = f"{run_name}_sample{args.limit_queries}"
+
+    output_path = output_dir / run_filename(args.collection, run_name, args.queries)
+
+    results = {}
+
+    # makes sure don't accidentally overwrite an existing run
+    if output_path == baseline_path:
+        raise ValueError("Output file cannot be the baseline file.")
+
+    if output_path.exists():
+        if not args.resume:
+            raise FileExistsError(
+                f"{output_path} already exists. Use --resume to continue."
+            )
+
+        # completed queries
+        saved_results = load_baseline(output_path)
+
+        for query in queries:
+            ranked = saved_results.get(query.query_id, [])
+
+            if len(ranked) == output_depth:
+                results[query.query_id] = [
+                    (doc_id, score)
+                    for doc_id, _, score in ranked
+                ]
+
+        print(f"Resuming with {len(results)} completed queries.")
+
+    if len(results) == len(queries):
+        print("All queries are already completed.")
+        return
+
     print("Loading LLM...")
 
     reranker = LLMReranker(config)
-    results = {}
     start = time.perf_counter()
 
     for i, query in enumerate(queries, start=1):
-        results[query.query_id] = rerank_query(
-            query.text,
-            baseline[query.query_id],
-            documents,
-            reranker,
-            rerank_depth,
-            output_depth
-        )
+
+        # skip queries
+        if query.query_id in results:
+            continue
+
+        results[query.query_id] = rerank_query(query.text, baseline[query.query_id], documents, reranker, rerank_depth, output_depth)
 
         elapsed = time.perf_counter() - start
 
@@ -170,16 +209,13 @@ def main():
             flush=True
         )
 
-        run_name = args.run_name
-
-        if args.limit_queries is not None:
-            run_name = f"{run_name}_sample{args.limit_queries}"
-
-        output_path = output_dir / run_filename(args.collection, run_name, args.queries)
-        num_lines = write_run(output_path, results, run_id=run_name)
+        # save to temporary file
+        temp_path = output_path.with_suffix(".tmp")
+        num_lines = write_run(temp_path, results, run_id=run_name)
+        temp_path.replace(output_path)
 
         print(f"Saved {num_lines} results to {output_path}")
-        print(f"Total rerakning time: {time.perf_counter() - start:.1f} seconds")
+        print(f"Total reranking time: {time.perf_counter() - start:.1f} seconds")
 
 if __name__ == "__main__":
     main()
