@@ -1,0 +1,104 @@
+========================
+% Add in preamble
+\usepackage{graphicx}
+\usepackage{booktabs}
+========================
+
+
+% To change the table size, act on the resizebox argument `0.8`.
+\begin{table*}[ht]
+\centering
+\caption{
+Overall effectiveness of the models.
+The best results are highlighted in boldface.
+Superscripts denote significant differences in paired Student's t-test with $p \le 0.05$.
+}
+\resizebox{0.8\textwidth}{!}{
+\begin{tabular}{c|l|c|c|c|c|c|c}
+\toprule
+\textbf{\#}
+& \textbf{Model}
+& \textbf{NDCG}
+& \textbf{NDCG@5}
+& \textbf{MRR}
+& \textbf{P@5}
+& \textbf{P@10}
+& \textbf{Recall@100} \\ 
+\midrule
+a &
+BM25 &
+0.457\hphantom{$^{bcdefghi}$} &
+0.394\hphantom{$^{bcdefghi}$} &
+0.487\hphantom{$^{bcdefghi}$} &
+0.164\hphantom{$^{bcdefghi}$} &
+0.101\hphantom{$^{bcdefghi}$} &
+0.594\hphantom{$^{bcdefghi}$} \\
+b &
+bm25\_verify &
+0.474$^{a}$\hphantom{$^{cdefghi}$} &
+0.416$^{a}$\hphantom{$^{cdefghi}$} &
+0.516$^{a}$\hphantom{$^{cdefghi}$} &
+0.174$^{a}$\hphantom{$^{cdefghi}$} &
+0.107$^{a}$\hphantom{$^{cdefghi}$} &
+0.592\hphantom{$^{acdefghi}$} \\
+c &
+Dense &
+0.447\hphantom{$^{abdefghi}$} &
+0.377\hphantom{$^{abdefghi}$} &
+0.477\hphantom{$^{abdefghi}$} &
+0.175\hphantom{$^{abdefghi}$} &
+0.104\hphantom{$^{abdefghi}$} &
+0.607\hphantom{$^{abdefghi}$} \\
+d &
+SPLADE &
+0.494$^{ci}$\hphantom{$^{abefgh}$} &
+0.434$^{ch}$\hphantom{$^{abefgi}$} &
+0.539$^{aci}$\hphantom{$^{befgh}$} &
+0.190$^{a}$\hphantom{$^{bcefghi}$} &
+0.116$^{ac}$\hphantom{$^{befghi}$} &
+0.630$^{abi}$\hphantom{$^{cefgh}$} \\
+e &
+RRF(bm25\_verify+SPLADE) &
+0.531$^{abcdghi}$\hphantom{$^{f}$} &
+0.468$^{abcdghi}$\hphantom{$^{f}$} &
+0.569$^{abcghi}$\hphantom{$^{df}$} &
+0.201$^{abcghi}$\hphantom{$^{df}$} &
+0.119$^{abc}$\hphantom{$^{dfghi}$} &
+0.666$^{abcdgi}$\hphantom{$^{fh}$} \\
+f &
+RRF(bm25\_verify+Dense+SPLADE) &
+\textbf{0.550}$^{abcdeghi}$\hphantom{} &
+\textbf{0.489}$^{abcdeghi}$\hphantom{} &
+\textbf{0.582}$^{abcdghi}$\hphantom{$^{e}$} &
+\textbf{0.218}$^{abcdeghi}$\hphantom{} &
+\textbf{0.130}$^{abcdeghi}$\hphantom{} &
+\textbf{0.689}$^{abcdeghi}$\hphantom{} \\
+g &
+query2doc &
+0.486$^{aci}$\hphantom{$^{bdefh}$} &
+0.426$^{ac}$\hphantom{$^{bdefhi}$} &
+0.524$^{a}$\hphantom{$^{bcdefhi}$} &
+0.186$^{ab}$\hphantom{$^{cdefhi}$} &
+0.113$^{ab}$\hphantom{$^{cdefhi}$} &
+0.618$^{abi}$\hphantom{$^{cdefh}$} \\
+h &
+hyde &
+0.473$^{c}$\hphantom{$^{abdefgi}$} &
+0.384\hphantom{$^{abcdefgi}$} &
+0.496\hphantom{$^{abcdefgi}$} &
+0.174\hphantom{$^{abcdefgi}$} &
+0.114$^{ac}$\hphantom{$^{bdefgi}$} &
+0.651$^{abci}$\hphantom{$^{defg}$} \\
+i &
+rerank &
+0.455\hphantom{$^{abcdefgh}$} &
+0.396\hphantom{$^{abcdefgh}$} &
+0.484\hphantom{$^{abcdefgh}$} &
+0.182$^{a}$\hphantom{$^{bcdefgh}$} &
+0.113$^{ab}$\hphantom{$^{cdefgh}$} &
+0.592\hphantom{$^{abcdefgh}$} \\
+\bottomrule
+\end{tabular}
+}
+\label{tab:results}
+\end{table*}

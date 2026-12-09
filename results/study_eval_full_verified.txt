@@ -1,0 +1,60 @@
+
+--- PAPER COLLECTION (study) ---
+
+================ Paper, graded ================
+#    Model                          NDCG           NDCG@5        MRR           P@5         P@10         Recall@100
+---  -----------------------------  -------------  ------------  ------------  ----------  -----------  ------------
+a    BM25                           0.542          0.489ⁱ        0.501         0.135       0.076        0.752
+b    bm25_verify                    0.582ᵃⁱ        0.514ⁱ        0.544ᵃⁱ       0.137       0.080        0.803ᵃ
+c    Dense                          0.640ᵃᵇᵍⁱ      0.592ᵃᵇᵍⁱ     0.631ᵃᵇᵍⁱ     0.156ᵃᵇⁱ    0.084ᵃⁱ      0.807ᵃ
+d    SPLADE                         0.671ᵃᵇᵍⁱ      0.631ᵃᵇᶜᵍⁱ    0.658ᵃᵇᵍⁱ     0.167ᵃᵇᶜᵍⁱ  0.090ᵃᵇᶜⁱ    0.825ᵃ
+e    RRF(bm25_verify+SPLADE)        0.675ᵃᵇᶜᵍⁱ     0.628ᵃᵇᵍⁱ     0.659ᵃᵇᵍⁱ     0.170ᵃᵇᶜᵍⁱ  0.094ᵃᵇᶜᵍⁱ   0.834ᵃᵇⁱ
+f    RRF(bm25_verify+Dense+SPLADE)  0.701ᵃᵇᶜᵈᵉᵍʰⁱ  0.655ᵃᵇᶜᵉᵍʰⁱ  0.689ᵃᵇᶜᵉᵍʰⁱ  0.174ᵃᵇᶜᵍⁱ  0.095ᵃᵇᶜᵈᵍⁱ  0.853ᵃᵇᶜᵈᵉⁱ
+g    query2doc                      0.600ᵃᵇⁱ       0.533ᵃᵇⁱ      0.562ᵃᵇⁱ      0.142ⁱ      0.087ᵃᵇⁱ     0.822ᵃᵇⁱ
+h    hyde                           0.669ᵃᵇᶜᵍⁱ     0.615ᵃᵇᵍⁱ     0.648ᵃᵇᵍⁱ     0.165ᵃᵇᵍⁱ   0.094ᵃᵇᶜⁱ    0.859ᵃᵇᶜⁱ
+i    rerank                         0.515          0.433         0.463         0.126       0.074        0.803ᵃ
+(LaTeX table saved to results/latex_full_verified/study_paper_graded.tex)
+
+================ Paper, strict (grade 2 only) ================
+#    Model                          MRR           P@5
+---  -----------------------------  ------------  ----------
+a    BM25                           0.495         0.123
+b    bm25_verify                    0.535ᵃⁱ       0.124ⁱ
+c    Dense                          0.606ᵃᵇᵍⁱ     0.141ᵃᵇⁱ
+d    SPLADE                         0.645ᵃᵇᵍⁱ     0.151ᵃᵇᶜᵍⁱ
+e    RRF(bm25_verify+SPLADE)        0.646ᵃᵇᵍⁱ     0.149ᵃᵇᵍⁱ
+f    RRF(bm25_verify+Dense+SPLADE)  0.673ᵃᵇᶜᵉᵍʰⁱ  0.154ᵃᵇᶜᵍⁱ
+g    query2doc                      0.555ᵃᵇⁱ      0.129ⁱ
+h    hyde                           0.636ᵃᵇᶜᵍⁱ    0.151ᵃᵇᶜᵍⁱ
+i    rerank                         0.442         0.110
+(LaTeX table saved to results/latex_full_verified/study_paper_strict.tex)
+
+--- PARAGRAPH COLLECTION (study) ---
+
+================ Paragraph, graded ================
+#    Model                          NDCG           NDCG@5         MRR           P@5            P@10           Recall@100
+---  -----------------------------  -------------  -------------  ------------  -------------  -------------  -------------
+a    BM25                           0.457          0.394          0.487         0.164          0.101          0.594
+b    bm25_verify                    0.474ᵃ         0.416ᵃ         0.516ᵃ        0.174ᵃ         0.107ᵃ         0.592
+c    Dense                          0.447          0.377          0.477         0.175          0.104          0.607
+d    SPLADE                         0.494ᶜⁱ        0.434ᶜʰ        0.539ᵃᶜⁱ      0.190ᵃ         0.116ᵃᶜ        0.630ᵃᵇⁱ
+e    RRF(bm25_verify+SPLADE)        0.531ᵃᵇᶜᵈᵍʰⁱ   0.468ᵃᵇᶜᵈᵍʰⁱ   0.569ᵃᵇᶜᵍʰⁱ   0.201ᵃᵇᶜᵍʰⁱ    0.119ᵃᵇᶜ       0.666ᵃᵇᶜᵈᵍⁱ
+f    RRF(bm25_verify+Dense+SPLADE)  0.550ᵃᵇᶜᵈᵉᵍʰⁱ  0.489ᵃᵇᶜᵈᵉᵍʰⁱ  0.582ᵃᵇᶜᵈᵍʰⁱ  0.218ᵃᵇᶜᵈᵉᵍʰⁱ  0.130ᵃᵇᶜᵈᵉᵍʰⁱ  0.689ᵃᵇᶜᵈᵉᵍʰⁱ
+g    query2doc                      0.486ᵃᶜⁱ       0.426ᵃᶜ        0.524ᵃ        0.186ᵃᵇ        0.113ᵃᵇ        0.618ᵃᵇⁱ
+h    hyde                           0.473ᶜ         0.384          0.496         0.174          0.114ᵃᶜ        0.651ᵃᵇᶜⁱ
+i    rerank                         0.455          0.396          0.484         0.182ᵃ         0.113ᵃᵇ        0.592
+(LaTeX table saved to results/latex_full_verified/study_paragraph_graded.tex)
+
+================ Paragraph, strict (grade 2 only) ================
+#    Model                          MRR           P@5
+---  -----------------------------  ------------  -------------
+a    BM25                           0.423         0.111
+b    bm25_verify                    0.450ᵃ        0.115
+c    Dense                          0.415         0.115
+d    SPLADE                         0.484ᵃᶜʰ      0.135ᵃᵇᶜʰ
+e    RRF(bm25_verify+SPLADE)        0.508ᵃᵇᶜᵍʰⁱ   0.136ᵃᵇᶜᵍʰⁱ
+f    RRF(bm25_verify+Dense+SPLADE)  0.523ᵃᵇᶜᵈᵍʰⁱ  0.148ᵃᵇᶜᵈᵉᵍʰⁱ
+g    query2doc                      0.459ᵃ        0.123ᵃ
+h    hyde                           0.438         0.114
+i    rerank                         0.439         0.124ᵃ
+(LaTeX table saved to results/latex_full_verified/study_paragraph_strict.tex)
