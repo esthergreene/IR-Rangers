@@ -35,7 +35,7 @@
 \begin{abstract}
 We investigate three approaches to incorporating large language models (LLMs) into scientific information retrieval: query2doc,
 HyDE, and LLM reranking. All three approaches use Qwen2.5-3B-Instruct and are evaluated on paper and paragraph retrieval using 250
-study queries. We compare their effectiveness and computational cost against BM25 and fine-tuned SPLADE. On papers, HyDE achieves an nDCG of
+Study queries. We compare their effectiveness and computational cost against BM25 and fine-tuned SPLADE. On papers, HyDE achieves an nDCG of
 0.669, comparable to SPLADE's 0.671, while query2doc significantly improves over BM25 from 0.582 to 0.600. LLM reranking decreases
 paper retrieval effectiveness but significantly improves paragraph precision at rank 10. Our strongest rank fusion model from Part~2
 retains the highest overall nDCG on both collections. Through statistical comparisons and individual query analysis, we examine the
@@ -44,8 +44,8 @@ Our results suggest that LLM-based methods may be most useful as complementary c
 
 \end{abstract}
 
-\keywords{information retrieval, BM25, SPLADE,
-LLMs for IR, scientific document retrieval, passage retrieval}
+\keywords{information retrieval, large language models, query expansion,
+dense retrieval, LLM reranking, scientific document retrieval, passage retrieval}
 
 \maketitle
 
@@ -74,7 +74,7 @@ relevance of each of its top 20 documents.
 
 None of the three models requires training, and query2doc and HyDE share their
 generated passages, so differences between them come from how the passage is
-used rather than from what the model wrtote. We compare all three with BM25 and
+used rather than from what the model wrote. We compare all three with BM25 and
 with fine-tuned SPLADE, our best Part~2 model, on the 250 Study queries. Rewriting
 the query helps. On papers, HyDE is statistically indistinguishable from SPLADE
 (nDCG of 0.669 vs.\ 0.671), and query2doc significantly improves on BM25
@@ -84,9 +84,9 @@ outperforms SPLADE, and none significantly improves on BM25's nDCG for paragraph
 The models that generate passages pay their cost at query time, about 1.9~seconds
 of generation per new query.
 
-Section~\ref{sec:method} describes the baselines and the three models,
-Section~\ref{sec:results} reports their effectiveness and cost, and Section~\ref{sec:analysis}
-examines where and why each model succeeds or fails.
+Section~\ref{sec:method} describes the baselines and the three models and
+Section~\ref{sec:results} reports their effectiveness and cost.
+Section~\ref{sec:analysis} examines where and why each model succeeds or fails, and Section~\ref{sec:conclusion} concludes.
 
 
 \section{Methodology}
@@ -216,7 +216,7 @@ list. A paragraph's score is the sparse dot product
 $\langle \mathbf{q}, \mathbf{d} \rangle$ with the encoded query, computed over
 the columns of the query's active terms only.
 
-\paragraph{Training Data.}
+\paragraph{Training data.}
 \label{sec:training-data}
 SPLADE is fine-tuned on Train queries only; Study and Test queries are never used for
 training or model selection. The 2,000 Train queries are split by query into 1,800
@@ -311,17 +311,16 @@ by the paper index directly rather than through their paragraphs.
 
 \subsection{Dense Retrieval with HyDE}
 \label{sec:hyde}
-Hypothetical Document Embeddings or HyDE for short is a LLM-based model that writes
-hypothetical passages for a given query ~\cite{gao2023hyde}. The difference between
-HyDE and query2doc lies in theway the generated passage is used. Query2doc appends t
-he LLM generated passage to the orginal query. HyDE will encode the passage with a
-dense bi-encoder and will searches with the resulting vector. Doing this creates
-passages with important key vocabulary that will be in a real answer. This allows
-its embeddeding to be closer to the actual real relevant documents.
+Hypothetical Document Embeddings (HyDE)~\cite{gao2023hyde} also use an LLM to
+write a hypothetical passage for each query, but use it differently from
+query2doc: instead of appending the passage to the query, HyDE encodes it with
+a dense bi-encoder and searches with the resulting vector. Because the passage
+is written like an answer, its embedding can lie closer to real relevant
+documents than the embedding of the question alone.
 
 \paragraph{Generation.}
 Our implementation of HyDE uses the same Qwen2.5-3B-Instruct model and prompt as query2doc,
-thus allowing us to reuses the same passages. By reusing the same passages, it reduces the
+thus allowing us to reuse the same passages. By reusing the same passages, it reduces the
 cost of generation and makes our model reproducible. We decoded greedily with at most 128
 new tokens. Gao et al.\ average the embeddings of eight sampled passages per query, and
 our code supports several passages per query, but our runs reuse the single greedy passage
@@ -329,19 +328,19 @@ generated for query2doc, with the same model, prompt, and decoding. This way, qu
 and HyDE see identical text.
 
 \paragraph{Encoding and retrieval.}
-We encode our HyDE model with a fine-tuned bi-encoder \texttt{all-MiniLM-L6-v2}, which was
-used in Part 2 of our project. We search the existing FAISS paragraph index, allowing us to
-not need new training or indexing reducing the cost of our model. Reusing our existing
-preprocessing cleaning steps (Section~\ref{sec:preprocessing}) we then encode both the
-query and the passage into unit vectors $\mathbf{v}_q$ and $\mathbf{v}_{d'}$. The search
-vector is the mean of the two vectors, renormalized to unit length:
+We encode with the fine-tuned \texttt{all-MiniLM-L6-v2} bi-encoder from
+Part~2~\cite{wang2020minilm,reimers2019sentence} and search its existing FAISS
+paragraph index, so HyDE needs no new training or indexing. After the same
+cleaning as for the dense model (Section~\ref{sec:preprocessing}), we encode
+both the query and the passage into unit vectors $\mathbf{v}_q$ and $\mathbf{v}_{d'}$.
+The search vector is the mean of the two vectors, renormalized to unit length:
 \begin{equation}
   \mathbf{v} = \frac{\mathbf{v}_q + \mathbf{v}_{d'}}{\lVert \mathbf{v}_q + \mathbf{v}_{d'} \rVert}.
   \label{eq:hyde}
 \end{equation}
-We index stores the normalized paragraphs embeddings and is searched by the resulting inner
-product. This keeps the scores as cosine similarities. In addition, by keeping the query vector
-we can attach the search to a user's query or question, even if the passage drifts off topic.
+The index stores normalized paragraph embeddings and is searched by inner
+product, so scores are cosine similarities. Keeping the query vector anchors
+the search to the user's question, even if the passage drifts off topic.
 We retrieve the top 100 results directly for our paragraph runs, and for our paper runs we
 retrieve the top 2,000 paragraphs and rank papers with MaxP (Section~\ref{sec:maxp}), as SPLADE does.
 
@@ -351,14 +350,14 @@ Our third LLM-based model uses pointwise reranking to reassess the ordering of d
 BM25. Unlike query2doc and HyDE, which modify the query representation before retrieval, reranking
 operates on documents that have already been retrieved. Each candidate is evaluated independently by
 the LLM based on relevance to the original query. Our approach uses multiple relevance levels instead
-of a binary relevance decision. This would be like the fine-grained relevance scoring studied by
+of a binary relevance decision. This is similar to the fine-grained relevance scoring studied by
 Zhuang et al.~\cite{zhuang2024beyond}. This allows the model to distinguish between partially and
 fully relevant documents without extra training.
 
 \paragraph{Candidates.}
-For our indexes and parameters we reuse the tuned BM25 ones found in Section~\ref{sec:bm25} to retrieve
-the top 100 documents for each query. To make it cost less, we rerank only the first 20 candidates. For paper
-retrieval, each candidate is represented by its title and abstract, and the paragraoh retrieval uses the text
+We retrieve candidates with the tuned BM25 of Section~\ref{sec:bm25}, keeping
+the top 100 documents for each query. To limit cost, we rerank only the first 20 candidates. For paper
+retrieval, each candidate is represented by its title and abstract, and the paragraph retrieval uses the text
 of the individual paragraph. Documents originally ranked 21 through 100 retain their positions. This lets us
 isolate the effect of reranking from the initial retrieval stage, since both runs have the same set of 100 documents.
 
@@ -366,11 +365,10 @@ isolate the effect of reranking from the initial retrieval stage, since both run
 \paragraph{Scoring.}
 For scoring we use the same Qwen2.5-3B-Instruct model~\cite{yang2024qwen25} as query2doc and HyDE, loaded in 16-bit
 floating point using Hugging Face Transformers~\cite{wolf2020transformers}. The model is fixed at revision
-\texttt{aa8e72537993ba99e69dfaafa59ed015b17504d1}. Instead of passage generation methods, our reranker doesn't generate
-a new passage or use few-shot examples.
+\texttt{aa8e72537993ba99e69dfaafa59ed015b17504d1}. Unlike query2doc and HyDE, the reranker neigher generates text nor uses few-shot examples.
 
-The system prompt instructs the model to act as a relvance assessor for scientific information retrieval. Each prompt has
-the original query and one candidate document. We told the model to assign one of three relevance labels:
+The system prompt instructs the model to act as a relevance assessor for scientific information retrieval. Each prompt has
+the original query and one candidate document. The prompt asks the model to assign one of three relevance labels:
 
 \begin{itemize}
     \item 0: Not relevant to the query.
@@ -378,7 +376,7 @@ the original query and one candidate document. We told the model to assign one o
     \item 2: Directly and fully relevant to the query.
 \end{itemize}
 
-Instead of generating a numerical response, we extract the next token logits corresponding to these three relevance labels.
+Instead of generating a numerical response, we extract the next-token logits corresponding to these three relevance labels.
 Let $z_i$ denote the logit for label $i$. We normalize these three logits using softmax:
 \begin{equation}
     p_i = \frac{\exp(z_i)}
@@ -392,17 +390,17 @@ The final relevance score is the expected relevance grade:
     \label{eq:rerank-score}
 \end{equation}
 
-Because of this we see a continuous score btween 0 and 2, allowing documents with the same most probable relevance label to
-recieve different ranking scores. These probabilities are normalized over the three label tokens and aren't meant to be calibrated
+This gives a continuous score between 0 and 2, allowing documents with the same most probable relevance label to
+receive different ranking scores. These probabilities are normalized over the three label tokens and are not meant to be calibrated
 relevance probabilities.
 
 Candidates are processed in batches of eight with a maximum input length of 512 tokens. When necessary, the candidate text is truncated
-while perserving the query and relevance instructions. The top 20 candidates are sorted in descending order of their relevance scores,
+while preserving the query and relevance instructions. The top 20 candidates are sorted in descending order of their relevance scores,
 with ties preserving their original BM25 order. The remaining 80 candidates are appended unchanged. The final run scores encode the
 resulting ranking order instead of the raw LLM relevance scores.
 
-This same configuration is used for both collections and both query sets, with no extra model training or parameter tuning on the study
-or test queries.
+This same configuration is used for both collections and both query sets, with no extra model training or parameter tuning on the Study
+or Test queries.
 
 \subsection{Rank Fusion}
 \label{sec:rrf}
@@ -471,7 +469,7 @@ withheld, are used for our submitted runs.
 \section{Evaluation Results}
 \label{sec:results}
 This section reports each model's effectiveness on the Study queries
-(Section~\ref{sec:effectiveness}), how it varies with query difficulty
+(Section~\ref{sec:effectiveness}), how query2doc varies with query difficulty
 (Section~\ref{sec:difficulty}), the effect of fusing query2doc with the
 Part~2 models (Section~\ref{sec:fusion-results}), and each model's cost
 (Section~\ref{sec:efficiency}).
@@ -512,8 +510,7 @@ Part~2 models (Section~\ref{sec:fusion-results}), and each model's cost
 
 On papers, query2doc significantly improves over BM25 on every metric except
 P@5 and strict P@5, raising nDCG from 0.582 to 0.600 and MRR from 0.544 to
-0.562 (Table~\ref{tab:main}). On paragraphs its gains lie below the first
-few ranks: it is significantly better than BM25 on P@5, P@10, and Recall@100
+0.562 (Table~\ref{tab:main}). On paragraphs, it is significantly better than BM25 on P@5, P@10, and Recall@100
 (0.618 vs.\ 0.592), but not on nDCG, nDCG@5, MRR, or either strict metric.
 
 Compared with SPLADE, our best model from Part~2, the two collections differ.
@@ -539,14 +536,14 @@ paragraph metric.
 
 LLM reranking gets different results across the two collections. On papers, reranking significantly decreases
 nDCG, nDCG@5, MRR, and both strict metrics compared with BM25. The largest decreases are in nDCG@5, from 0.514 to 0.433,
-and strict MRR, from 0.535 to 0.442. This shows us that the LLM has difficulty identifying the most relevant papers using
+and strict MRR, from 0.535 to 0.442. This suggests that the LLM has difficulty identifying the most relevant papers using
 only their titles and abstracts.
 
 On paragraphs, the results are more mixed. Reranking increases P@5 from 0.174 to 0.182, P@10 from 0.107 to 0.113, and
-strict P@5 from 0.115 to 0.124. That being said, only the improvement in P@10 is important, here. Although nDCG and
-MRR decrease, these decreases are not statistically significant on paragraphs. Recall@100 didn'tt change on both collections
+strict P@5 from 0.115 to 0.124. That being said, only the improvement in P@10 is significant here. Although nDCG and
+MRR decrease, these decreases are not statistically significant on paragraphs. Recall@100 did not change on either collection
 because reranking changes only the order of the retrieved documents, rather than introducing new candidates. Overall,
-reranking doesn't outperform BM25 across the full set of evaluation metrics, but shows some potential for improving paragraph precision.
+reranking does not outperform BM25 across the full set of evaluation metrics, but shows some potential for improving paragraph precision.
 
 \subsection{Query Difficulty}
 \label{sec:difficulty}
@@ -591,7 +588,7 @@ top 100.
 
 \subsection{Efficiency}
 \label{sec:efficiency}
-Our model adds no index and no training, but query2doc calls the LLM before every
+query2doc adds no index and no training, but it calls the LLM before every
 search. Generating a passage took 1.9\,s per query on the GPU (481\,s for
 the 250 Study queries), three to four times SPLADE's query latency of
 537\,ms on papers and 491\,ms on paragraphs, which includes query encoding,
@@ -623,7 +620,7 @@ LLM reranking also needs no additional training or indexing, but it evaluates
 per query. These times include relevance scoring and saving the rankings, but
 exclude initial model loading, candidate text loading, and BM25 retrieval.
 
-We evaluated 20,000 query-documet pairs in approximately 18.8 minutes. Reranking
+Across both collections and both query sets, we scored 20,000 query--document pairs in about 18.8 minutes. Reranking
 uses the same 6.2\,GB model as query2doc and HyDE, but obtains relevance scores
 directly from the next-token logits instead of generating text. Processing candidates
 in batches of eight reduces the cost of evaluating multiple documents. Increasing the
@@ -815,10 +812,10 @@ feedback.
 
 \subsubsection{Comparison with Dense Retrieval}
 HyDE differs from the fine-tuned dense model of Part 2 only in its search
-vector, so comparing the two we can see the impact of HyDE's methology.
-The table below shows the results for papers and paragraphs.:
+vector, so comparing the two isolates the effect of the generated passage.
+Table~\ref{tab:hyde-dense} shows the results for papers and paragraphs.
 \begin{table*}[t]
-  \caption{Comparsion of Dense and HyDE. Superscripts mark a significant
+  \caption{Comparison of Dense and HyDE. Superscripts mark a significant
     improvement over the model with that letter (paired t-test, $p < 0.05$).}
   \label{tab:hyde-dense}
   \small
@@ -838,12 +835,11 @@ The table below shows the results for papers and paragraphs.:
     \bottomrule
   \end{tabular}
 \end{table*}
-The results show that HyDE significantly improves over dense on papers and paragraphs.
+The results show that HyDE significantly improves over Dense on papers and paragraphs.
 On papers, HyDE is significantly better on five metrics, including both strict ones;
 on paragraphs, on three (nDCG, P@10, and Recall@100).
 This suggests that the passage generated by the LLM is more effective in enhancing the retrieval of
-relevant papers than paragraphs. The dense retrieval approach of HyDE allows for better representation
-of the query and passage, leading to improved ranking of relevant documents.
+relevant papers than paragraphs.
 
 \paragraph{Success: supplying the field's vocabulary.} Query 2208 asks,
 \emph{``How does the value of a parameter such as the size of a clique or
@@ -865,14 +861,14 @@ dilutes the specific object the query names. The same passage also made this one
 query2doc's worst paragraph queries, so one bad passage hurt both models.
 
 \subsubsection{Strengths and Weaknesses}
-The strength of our HyDE implementation was that it required no additional training or indexing.
+The strength of our HyDE implementation is that it requires no additional training or indexing.
 Because it reuses query2doc's saved passages, in our runs it adds only encoding and
 search (Section~\ref{sec:efficiency}); for a new query, a passage would still have to be
 generated first. Beyond the dense model, it needs only one additional encoder call per query. This makes it efficient and easy to implement.
 
 HyDE directly inherits the errors of passages generated by the LLM, which can be off-topic or misread the query.
-HyDE improves on Dense but does not beat BM25 on paragraphs. Our SPLADE model is still the best performing model
-on paragraphs at nDCG@5 and other strict metrics.
+HyDE improves on Dense but does not beat BM25 on paragraphs. SPLADE remains significantly better than HyDE 
+on paragraphs in nDCG@5 and both strict metrics.
 
 \subsection{LLM Reranking}
 \label{sec:analysis-rerank}
@@ -881,7 +877,7 @@ on paragraphs at nDCG@5 and other strict metrics.
 \label{sec:rerank-where}
 
 Although reranking performs worse than BM25 on average, its effectiveness varies when it comes to individual queries.
-We examine the change in nDCG@5 foor each of the 250 Study queries to determine how frequently reranking improves or
+We examine the change in nDCG@5 for each of the 250 Study queries to determine how frequently reranking improves or
 worsens the original ranking.
 
 \begin{table}[t]
@@ -907,17 +903,17 @@ the aggregate results in Table~\ref{tab:main}, where reranking performs closer t
 
 Reranking changes the first-ranked document for 175 paper queries (70.0\%) and 171 paragraph queries (68.4\%). That
 being said, a change in the first-ranked document does not mean we get a change in nDCG@5. Documents may have the same
-relevance grade or may be absent from the relevance judgements.
+relevance grade or may be absent from the relevance judgments.
 
-Unlike query2doc and HyDE, reranking can't recover relvant documents that the initial retrieval model fails to retrieve.
+Unlike query2doc and HyDE, reranking cannot recover relevant documents that the initial retrieval model fails to retrieve.
 Relevant documents outside the first 20 candidates cannot be promoted into the top ranks. Its effectiveness depends
 on both the quality of the initial candidate set and the LLM's ability to distinguish relevant documents from competing candidates.
 
 \subsubsection{Success and Failure Cases}
 \label{sec:rerank-cases}
 
-So we could better understand the behavor of LLM ranking, we looked at four exampled from the Study queries: one successful and one
-unsuccessful case for each collection. These examples were selected based on the large changes in nDCG@5.
+To better understand the reranker's behavior, we examine four Study queries: one successful and one
+unsuccessful case for each collection. These examples were selected for their large changes in nDCG@5.
 
 \begin{table}[t]
   \caption{Examples of successful and unsuccessful reranking.
@@ -970,38 +966,38 @@ the difference between topical relevance and actually addressing the information
 
 One advantage of LLM reranking is that it can be added to an existing retrieval system without additional training or indexing.
 Unlike query2doc and HyDE, it evaluates the relationship between the original query and each candidate directly.
-Using three relevance labels also allows for a disinction between partially and fully relevant documents instead of making a
+Using three relevance labels also allows for a distinction between partially and fully relevant documents instead of making a
 binary relevance decision.
 
-Something interesting though is that our results show that these advantages do not necessarily translate into better rankings. The
+However, our results show that these advantages do not necessarily translate into better rankings. The
 reranker sometimes favors documents that are related to the general topic of the query but do not address the specific information
 being requested. For paper retrieval, using only titles and abstracts also limits the information available to the LLM. The maximum
-input length of 512 tokens may further limit the amount tof relevant context available for scoring.
+input length of 512 tokens may further limit the amount of relevant context available for scoring.
 
-One more limitation is that the final ordering of the first 20 candidates depends entirely on the LLM relvance scores. The original BM25
-scores are not incroporated into the final relevance score. As a result, useful information from the initial ranking may be lost.
+One more limitation is that the final ordering of the first 20 candidates depends entirely on the LLM relevance scores. The original BM25
+scores are not incorporated into the final relevance score. As a result, useful information from the initial ranking may be lost.
 
-Something that could be good for future work would be combining BM25 and LLM relevance scores instead of replacing the original scores entirely.
-For paper retireval, using relevant paragraphs from each candidate paper could provide more context than its title and abstract alone. It would
+Future work could combine BM25 and LLM relevance scores instead of replacing the original scores entirely.
+For paper retrieval, using relevant paragraphs from each candidate paper could provide more context than its title and abstract alone. It would
 also be useful to evaluate reranking on candidates retrieved by SPLADE or rank fusion, since these methods produce stronger initial rankings in
 our experiments. Different prompts, relevance labels, and reranking depths could also be evaluated using a separate validation set. These
-alternatives may improve effectiveness, but would need to be experimented.
+alternatives may improve effectiveness, but would need to be tested.
 
 \subsection{Comparing the Three Models}
 \label{sec:analysis-compare}
-The three LLM-based models use the same language model but incorporate it into different stages of the retrieval process. Query2doc and HyDE use
-generated passages to improve query represetation before retrieval, while LLM reranking uses the original query to reassess previously retrieved documents.
+The three LLM-based models use the same language model but incorporate it into different stages of the retrieval process. query2doc and HyDE use
+generated passages to improve query representation before retrieval, while LLM reranking uses the original query to reassess previously retrieved documents.
 
-Query2doc and HyDE provide an interesting comparison because they use the same generated passages. Query2doc expands the query for sparse retrieval with BM25,
+query2doc and HyDE provide an interesting comparison because they use the same generated passages. query2doc expands the query for sparse retrieval with BM25,
 while HyDE uses dense representations. On papers, HyDE significantly outperforms query2doc on six of the eight metrics in Table~\ref{tab:main}. HyDE is also
-competitive with SPLADE, with no statistically significant differences between them on papers. Query2doc and HyDE do not outperform the other, although query2doc
+competitive with SPLADE, with no statistically significant differences between them on papers. On paragraphs, neither query2doc nor HyDE significantly outperforms the other, although query2doc
 achieves higher nDCG and MRR while HyDE achieves higher Recall@100.
 
 LLM reranking is less effective on papers, where both query2doc and HyDE significantly outperform it on all eight metrics. BM25 significantly outperforms reranking
-on five metrics, while SPLADE does better on seven. On paragraphs, query2doc outperforms reranking on nDCG and Recall@100, while HyDE outperforms it only on Recall@100.
-Reranking achieves the highest strict P@5 among the three LLM-based models on paragraphs, although this difference is not really significant.
+on five metrics, while SPLADE on seven. On paragraphs, query2doc outperforms reranking on nDCG and Recall@100, while HyDE outperforms it only on Recall@100.
+Reranking achieves the highest strict P@5 among the three LLM-based models on paragraphs, although this difference is not significant.
 
-The models also differ in computational cost. Query2doc and HyDE require around 1.9\,s to generate a passage for an unseen query, followed by sparse or dense retrieval.
+The models also differ in computational cost. query2doc and HyDE require around 1.9\,s to generate a passage for an unseen query, followed by sparse or dense retrieval.
 Reranking adds approximately 1.1\,s per query to the initial retrieval process. Although reranking requires less measured LLM processing time, its lower overall
 effectiveness limits the benefit of this additional computation.
 
@@ -1011,13 +1007,18 @@ components in a combined retrieval system.
 
 
 \section{Conclusion}
+\label{sec:conclusion}
 
-In this project, we explored three ways of incorporating LLMs ino scientific information retrieval: query2doc, HyDE, and LLM reranking. Using the same Qwen2.5-3B-Instruct model,
+In this project, we explored three ways of incorporating LLMs into scientific information retrieval: query2doc, HyDE, and LLM reranking. Using the same Qwen2.5-3B-Instruct model,
 we evaluated how different uses of an LLM affect paper and paragraph retrieval.
 
-Our results show that the effectiveness of LLM-based retrieval depends on both the approach and the collection. HyDE was particularly effective for paper retrieval, getting results
-comparable to fine-tuned SPLADE and improving recall. Query2doc provided improvements over BM25 without requiring additional training or indexing. LLM reranking produced mixed results,
-improving paragraph precision in some cases but decreasing overall ranking effectiveness.
+Our results show that the effectiveness of LLM-based retrieval depends on both the approach and the collection. HyDE was particularly effective for paper retrieval, with results
+comparable to fine-tuned SPLADE and improving recall. query2doc provided improvements over BM25 without requiring additional training or indexing. LLM reranking produced mixed results,
+improving paragraph precision in some cases but decreasing overall ranking effectiveness. 
+None of the three models significantly outperforms fine-tuned SPLADE. Because query2doc 
+and HyDE use identical generated passages, the gap between them on papers 
+(nDCG of 0.600 vs.\ 0.669) reflects how the passage is used and the retriever it is 
+paired with, not what the model wrote.
 
 Our strongest rank fusion model from Part~2 still gets the highest overall nDCG on both collections. This means that LLM-based methods may be more useful as complementary components of
 existing retrieval systems rather than as direct replacements. Future work could explore combining these approaches, improving the context available to the LLM, and balancing retrieval

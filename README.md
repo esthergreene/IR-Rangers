@@ -198,6 +198,15 @@ Esther:
 - Integrated the paper contributions
 
 Nathaniel:
+- Implemented query2doc with Qwen2.5-3B-Instruct.
+- Selected the few-shot examples from the Train queries.
+- Designed the prompt and generated the passages.
+- Built the expanded queries and ran them through BM25.
+- Made generation reproducible (greedy decoding, pinned model revision, saved passages).
+- Added query2doc to the retrieval pipeline and run script.
+- Ran the query2doc analyses (query difficulty, repeat count, echo rate, success and failure cases).
+- Wrote the introduction, baseline, and query2doc sections of the paper.
+- Merged the team's branches and finalized the paper.
 
 ### Part 2
 
@@ -243,7 +252,7 @@ Used Claude Opus 5.5
 - Helped adapt in class HyDE example to fit our current project.
 - Helped reuse previously written code to fit HyDE model
 - Used for debugging errors.
-- Assisted in spell checking, sentense framing, and flow of my sections of the paper.
+- Assisted in spell checking, sentence framing, and flow of my sections of the paper.
 
 
 Esther:
@@ -252,3 +261,12 @@ Used ChatGPT (GPT-6.2)
 - Assisted with researching and designing the LLM reranking approach.
 - Assisted with adapting and debugging the reranking implementation.
 - Helped develop testing, validation, and evaluation procedures.
+
+Nathaniel:
+Used Claude Opus 5.5
+
+- Helped plan the query2doc implementation and experiments.
+- Helped debug scripts.
+- Reviewed my paper sections and my teammates' sections for accuracy.
+- Assisted with wording, LaTeX, and checking numbers against our results.
+
