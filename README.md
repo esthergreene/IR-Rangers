@@ -2,13 +2,17 @@
 
 Paper and paragraph retrieval over 34,308 arXiv papers: BM25 and TF-IDF
 (Part 1), learned sparse (SPLADE) and dense (MiniLM) retrieval with rank
-fusion (Part 2), and a web search interface.
+fusion (Part 2), LLM-based retrieval using query2doc, HyDE, and pointwise
+reranking (Part 3), and a web search interface.
+
 
 COS 487/587 Introduction to Information Retrieval, Fall 2026, Course Project
 Team: Esther Greene, Courtney Jackson, Nathaniel Serrano
 
 Write-ups: [`paper/part1/paper.pdf`](paper/part1/paper.pdf),
-[`paper/part2/paper.pdf`](paper/part2/paper.pdf)
+[`paper/part2/paper.pdf`](paper/part2/paper.pdf),
+[`paper/part3/paper.pdf`](paper/part3/paper.pdf)
+
 
 ## Results
 
@@ -89,6 +93,77 @@ the run (e.g., `sparse_zeroshot`). Part 1 uses `build_collections.py`,
 `tfidf`; BM25's tuned parameters are in `config/bm25.yaml` (tuned with
 `scripts/tune_bm25.py`). Preprocessing settings are in `config/`.
 
+## Part 3: LLM Reranking
+The reranker uses Qwen2.5-3B-Instruct to score the top 20 BM25
+candidates for each query. It uses three relevance labels (0, 1, 2)
+and calculates an expected relevance score from the next-token
+probabilities. Documents ranked 21 through 100 remain unchanged.
+
+Settings for the model, revision, prompt, batch size, and reranking
+depth are in `config/rerank.yaml`.
+
+### Running the reranker
+Activate the environment and make sure the BM25 indexes and processed
+collections have already been built. A CUDA-capable GPU is recommended.
+The LLM weights require approximately 6.2 GB of storage.
+
+Generate the tuned BM25 baseline runs:
+
+```bash
+conda activate ir-rangers
+
+for collection in paper paragraph; do
+    python -m scripts.run_retrieval --collection "$collection" \
+        --queries study --model bm25 --run-name bm25_verify
+
+    python -m scripts.run_retrieval --collection "$collection" \
+        --queries test --model bm25
+done
+```
+
+Run reranking on both collections and query sets:
+
+```bash
+for collection in paper paragraph; do
+    python -m scripts.run_rerank --collection "$collection" \
+        --queries study --baseline bm25_verify
+
+    python -m scripts.run_rerank --collection "$collection" \
+        --queries test
+done
+```
+
+Use `--resume` with the same configuration and arguments to continue
+an interrupted run. Use `--limit-queries 10` for a smaller test run.
+
+Each full run produces 25,000 results (250 queries with 100 ranked
+documents per query) in `runs/`.
+
+### Evaluation and analysis
+
+```bash
+python -m src.eval.evaluation --queries study \
+    --models bm25_verify rerank \
+    --stat-test student --latex results/latex_rerank
+
+python -m scripts.analyze_rerank
+```
+
+The analysis script generates per-query nDCG@5 comparisons and
+success/failure examples.
+
+### Reranking results
+
+| Collection | Model | nDCG | nDCG@5 | MRR | P@10 | R@100 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Papers | BM25 | 0.582 | 0.514 | 0.544 | 0.080 | 0.803 |
+| Papers | Reranking | 0.515 | 0.433 | 0.463 | 0.074 | 0.803 |
+| Paragraphs | BM25 | 0.474 | 0.416 | 0.516 | 0.107 | 0.592 |
+| Paragraphs | Reranking | 0.455 | 0.396 | 0.484 | 0.113 | 0.592 |
+
+Reranking took approximately 1.1 seconds per query on an NVIDIA
+RTX A5000, excluding initial retrieval and model loading.
+
 ## Repository structure
 
 ```
@@ -112,6 +187,15 @@ paper/               LaTeX source and PDF of each part
 Courtney:
 
 Esther:
+- Implemented pointwise LLM reranking using Qwen2.5-3B-Instruct.
+- Implemented relevance scoring using next-token logits and three relevance labels.
+- Built the reranking pipeline with batched inference and interrupted-run recovery.
+- Regenerated and verified the tuned BM25 baseline runs.
+- Generated paper and paragraph retrieval results for Study and Test.
+- Ran comparative evaluation and statistical significance tests across the models.
+- Analyzed per-query performance and successful and unsuccessful retrievals.
+- Wrote the reranking methodology, results, efficiency, and analysis sections.
+- Integrated the paper contributions
 
 Nathaniel:
 
@@ -160,3 +244,11 @@ Used Claude Opus 5.5
 - Helped reuse previously written code to fit HyDE model
 - Used for debugging errors.
 - Assisted in spell checking, sentense framing, and flow of my sections of the paper.
+
+
+Esther:
+Used ChatGPT (GPT-6.2)
+
+- Assisted with researching and designing the LLM reranking approach.
+- Assisted with adapting and debugging the reranking implementation.
+- Helped develop testing, validation, and evaluation procedures.
