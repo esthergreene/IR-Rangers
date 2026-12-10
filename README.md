@@ -186,6 +186,15 @@ paper/               LaTeX source and PDF of each part
 
 Courtney:
 
+- Built HyDE model
+- Reused query2doc passages
+- Averaged query embeddings
+- Wrote paper sections
+- HyDE method
+- HyDE results
+- HyDE success and failure analysis
+- HyDE comparison to Dense
+
 Esther:
 - Implemented pointwise LLM reranking using Qwen2.5-3B-Instruct.
 - Implemented relevance scoring using next-token logits and three relevance labels.
