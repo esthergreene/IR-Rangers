@@ -57,7 +57,8 @@ scores (Section~\ref{sec:maxp}). Each LLM-based model uses an open-weights
 model of at most 4 billion parameters. query2doc
 (Section~\ref{sec:query2doc}) expands each query with a generated passage
 and searches with BM25;
-% TODO Esther: one clause on your model, with \S\ref{...}
+LLM reranking (Section~\ref{sec:rerank}) reassesses the relevance of the top 20 BM25
+candidates using pointwise LLM relevance scoring; and
 HyDE (Section~\ref{sec:hyde}) generates a passage for each query and encodes it
 with a dense bi-encoder to search a dense index of paragraphs.
 
@@ -304,15 +305,62 @@ retrieve the top 2,000 paragraphs and rank papers with MaxP (Section~\ref{sec:ma
 
 \subsection{LLM Reranking}
 \label{sec:rerank}
-% TODO Esther: the reranking approach and its source; cite it.
+Our third LLM-based model uses pointwise reranking to reassess the ordering of documents retrieved by
+BM25. Unlike query2doc and HyDE, which modify the query representation before retrieval, reranking 
+operates on documents that have already been retrieved. Each candidate is evaluated independently by
+the LLM based on relevance to the original query. Our approach uses multiple relevance levels instead
+of a binary relevance decision. This would be like the fine-grained relevance scoring studied by
+Zhuang et al.~\cite{zhuang2024beyond}. This allows the model to distinguish between partially and
+fully relevant documents without extra training. 
 
 \paragraph{Candidates.}
-% TODO Esther: which first-stage run is reranked (e.g., BM25 or SPLADE) and
-% how deep (top 100?); papers, paragraphs, or both.
+For our indexes and parameters we reuse the tuned BM25 ones found in Section~\ref{sec:bm25} to retrieve 
+the top 100 documents for each query. To make it cost less, we rerank only the first 20 candidates. For paper
+retrieval, each candidate is represented by its title and abstract, and the paragraoh retrieval uses the text
+of the individual paragraph. Documents originally ranked 21 through 100 retain their positions. This lets us
+isolate the effect of reranking from the initial retrieval stage, since both runs have the same set of 100 documents.
+
 
 \paragraph{Scoring.}
-% TODO Esther: LLM and revision (open weights, <= 4B), prompt, how a relevance
-% score is obtained (e.g., yes/no token probability), and tie handling.
+For scoring we use the same Qwen2.5-3B-Instruct model~\cite{yang2024qwen25} as query2doc and HyDE, loaded in 16-bit 
+floating point using Hugging Face Transformers~\cite{wolf2020transformers}. The model is fixed at revision
+\texttt{aa8e72537993ba99e69dfaafa59ed015b17504d1}. Instead of passage generation methods, our reranker doesn't generate
+a new passage or use few-shot examples. 
+
+The system prompt instructs the model to act as a relvance assessor for scientific information retrieval. Each prompt has
+the original query and one candidate document. We told the model to assign one of three relevance labels:
+
+\begin{itemize}
+    \item 0: Not relevant to the query.
+    \item 1: Partially relevant to the query.
+    \item 2: Directly and fully relevant to the query.
+\end{itemize}
+
+Instead of generating a numerical response, we extract the next token logits corresponding to these three relevance labels.
+Let $z_i$ denote the logit for label $i$. We normalize these three logits using softmax:
+\begin{equation}
+    p_i = \frac{\exp(z_i)}
+    {\sum_{j=0}^{2}\exp(z_j)}.
+    \label{eq:rerank-softmax}
+\end{equation}
+
+The final relevance score is the expected relevance grade:
+\begin{equation}
+    s(q,d) = p_1 + 2p_2.
+    \label{eq:rerank-score}
+\end{equation}
+
+Because of this we see a continuous score btween 0 and 2, allowing documents with the same most probable relevance label to
+recieve different ranking scores. These probabilities are normalized over the three label tokens and aren't meant to be calibrated
+relevance probabilities. 
+
+Candidates are processed in batches of eight with a maximum input length of 512 tokens. When necessary, the candidate text is truncated
+while perserving the query and relevance instructions. The top 20 candidates are sorted in descending order of their relevance scores,
+with ties preserving their original BM25 order. The remaining 80 candidates are appended unchanged. The final run scores encode the
+resulting ranking order instead of the raw LLM relevance scores. 
+
+This same configuration is used for both collections and both query sets, with no extra model training or parameter tuning on the study
+or test queries. 
 
 \subsection{Rank Fusion}
 \label{sec:rrf}
@@ -389,6 +437,7 @@ Part~2 models (Section~\ref{sec:fusion-results}), and each model's cost
 \subsection{Effectiveness}
 \label{sec:effectiveness}
 
+
 \begin{table*}[t]
   \caption{Effectiveness on the 250 Study queries. Strict metrics count only
     grade-2 documents (238 queries). Superscripts mark a significant
@@ -402,19 +451,22 @@ Part~2 models (Section~\ref{sec:fusion-results}), and each model's cost
     & Model & nDCG & nDCG@5 & MRR & P@5 & P@10 & R@100 & MRR & P@5 \\
     \midrule
     \multicolumn{10}{l}{\emph{Papers}} \\
-    a & BM25      & 0.582 & 0.514 & 0.544 & 0.137 & 0.080 & 0.803 & 0.535 & 0.124 \\
-    b & SPLADE    & \textbf{0.671}$^{ac}$ & \textbf{0.631}$^{ac}$ & \textbf{0.658}$^{ac}$ & \textbf{0.167}$^{ac}$ & 0.090$^{a}$ & 0.825 & \textbf{0.645}$^{ac}$ & \textbf{0.151}$^{ac}$ \\
-    c & query2doc & 0.600$^{a}$ & 0.533$^{a}$ & 0.562$^{a}$ & 0.142 & 0.087$^{a}$ & 0.822$^{a}$ & 0.555$^{a}$ & 0.129 \\
-    d & HyDE      & 0.669$^{ac}$ & 0.615$^{ac}$ & 0.648$^{ac}$ & 0.165$^{ac}$ & \textbf{0.094}$^{a}$ & \textbf{0.859}$^{a}$ & 0.636$^{ac}$ & \textbf{0.151}$^{ac}$ \\
+    a & BM25      & 0.582$^{e}$ & 0.514$^{e}$ & 0.544$^{e}$ & 0.137 & 0.080 & 0.803 & 0.535$^{e}$ & 0.124$^{e}$ \\
+    b & SPLADE    & \textbf{0.671}$^{ace}$ & \textbf{0.631}$^{ace}$ & \textbf{0.658}$^{ace}$ & \textbf{0.167}$^{ace}$ & 0.090$^{ae}$ & 0.825 & \textbf{0.645}$^{ace}$ & \textbf{0.151}$^{ace}$ \\
+    c & query2doc & 0.600$^{ae}$ & 0.533$^{ae}$ & 0.562$^{ae}$ & 0.142$^{e}$ & 0.087$^{ae}$ & 0.822$^{ae}$ & 0.555$^{ae}$ & 0.129$^{e}$ \\
+    d & HyDE      & 0.669$^{ace}$ & 0.615$^{ace}$ & 0.648$^{ace}$ & 0.165$^{ace}$ & \textbf{0.094}$^{ae}$ & \textbf{0.859}$^{ae}$ & 0.636$^{ace}$ & \textbf{0.151}$^{ace}$ \\
+    e & Reranking & 0.515 & 0.433 & 0.463 & 0.126 & 0.074 & 0.803 & 0.442 & 0.110 \\
     \midrule
     \multicolumn{10}{l}{\emph{Paragraphs}} \\
     a & BM25      & 0.474 & 0.416 & 0.516 & 0.174 & 0.107 & 0.592 & 0.450 & 0.115 \\
-    b & SPLADE    & \textbf{0.494} & \textbf{0.434}$^{d}$ & \textbf{0.539} & \textbf{0.190} & \textbf{0.116} & 0.630$^{a}$ & \textbf{0.484}$^{d}$ & \textbf{0.135}$^{ad}$ \\
-    c & query2doc & 0.486 & 0.426 & 0.524 & 0.186$^{a}$ & 0.113$^{a}$ & 0.618$^{a}$ & 0.459 & 0.123 \\
-    d & HyDE      & 0.473 & 0.384 & 0.496 & 0.174 & 0.114 & \textbf{0.651}$^{a}$ & 0.438 & 0.114 \\
+    b & SPLADE    & \textbf{0.494}$^{e}$ & \textbf{0.434}$^{d}$ & \textbf{0.539}$^{e}$ & \textbf{0.190} & \textbf{0.116} & 0.630$^{ae}$ & \textbf{0.484}$^{d}$ & \textbf{0.135}$^{ad}$ \\
+    c & query2doc & 0.486$^{e}$ & 0.426 & 0.524 & 0.186$^{a}$ & 0.113$^{a}$ & 0.618$^{ae}$ & 0.459 & 0.123 \\
+    d & HyDE      & 0.473 & 0.384 & 0.496 & 0.174 & 0.114 & \textbf{0.651}$^{ae}$ & 0.438 & 0.114 \\
+    e & Reranking & 0.455 & 0.396 & 0.484 & 0.182 & 0.113$^{a}$ & 0.592 & 0.439 & 0.124 \\
     \bottomrule
   \end{tabular}
 \end{table*}
+
 
 On papers, query2doc significantly improves over BM25 on every metric except 
 P@5 and strict P@5, raising nDCG from 0.582 to 0.600 and MRR from 0.544 to 
@@ -442,6 +494,17 @@ significantly above BM25's, but its nDCG matches BM25's (0.473 vs.\ 0.474),
 and SPLADE is significantly better on nDCG@5, strict MRR, and strict P@5.
 Neither HyDE nor query2doc is significantly better than the other on any
 paragraph metric.
+
+LLM reranking gets different results across the two collections. On papers, reranking significantly decreases
+nDCG, nDCG@5, MRR, and both strict metrics compared with BM25. The largest decreases are in nDCG@5, from 0.514 to 0.433,
+and strict MRR, from 0.535 to 0.442. This shows us that the LLM has difficulty identifying the most relevant papers using
+only their titles and abstracts. 
+
+On paragraphs, the results are more mixed. Reranking increases P@5 from 0.174 to 0.182, P@10 from 0.107 to 0.113, and 
+strict P@5 from 0.115 to 0.124. That being said, only the improvement in P@10 is important, here. Although nDCG and 
+MRR decrease, these decreases are not statistically significant on paragraphs. Recall@100 didn'tt change on both collections 
+because reranking changes only the order of the retrieved documents, rather than introducing new candidates. Overall, 
+reranking doesn't outperform BM25 across the full set of evaluation metrics, but shows some potential for improving paragraph precision.
 
 \subsection{Query Difficulty}
 \label{sec:difficulty}
@@ -511,6 +574,18 @@ paragraphs, and 120.4\,ms on paragraphs.
 For an unseen query, HyDE would also need a passage generated first, which
 takes about 1.9\,s per query with the same model and settings, as measured
 for query2doc.
+
+LLM reranking also needs no additional training or indexing, but it evaluates 
+20 query-document pairs for every query. Processing the 250 Study queries took 
+287.6\,s for papers and 277.3\,s for paragraphs, averaging 1.15\,s and 1.11\,s 
+per query. These times include relevance scoring and saving the rankings, but 
+exclude initial model loading, candidate text loading, and BM25 retrieval.
+
+We evaluated 20,000 query-documet pairs in approximately 18.8 minutes. Reranking
+uses the same 6.2\,GB model as query2doc and HyDE, but obtains relevance scores 
+directly from the next-token logits instead of generating text. Processing candidates 
+in batches of eight reduces the cost of evaluating multiple documents. Increasing the 
+reranking depth would require more inference and increase query latency.
 
 \section{Results Analysis}
 \label{sec:analysis}
@@ -759,18 +834,152 @@ on paragraphs at nDCG@5 and other strict metrics.
 
 \subsection{LLM Reranking}
 \label{sec:analysis-rerank}
-% TODO Esther. Suggested, to parallel query2doc (don't need all of these if low on time):
-% \subsubsection{Where It Helps}                        (by difficulty label)
-% \subsubsection{Sensitivity to ...}                    (e.g., reranking depth)
-% \subsubsection{Successful and Failed Retrievals}      (one of each)
-% \subsubsection{Strengths, Weaknesses, and Future Work}
+
+\subsubsection{Where Reranking Helps}
+\label{sec:rerank-where}
+
+Although reranking performs worse than BM25 on average, its effectiveness varies when it comes to individual queries.
+We examine the change in nDCG@5 foor each of the 250 Study queries to determine how frequently reranking improves or 
+worsens the original ranking.
+
+\begin{table}[t]
+  \caption{Per-query changes in nDCG@5 after LLM reranking
+    relative to BM25 on the Study queries.}
+  \label{tab:rerank-changes}
+  \small
+  \centering
+  \begin{tabular}{lrr}
+    \toprule
+    Outcome & Papers & Paragraphs \\
+    \midrule
+    Improved  & 37 (14.8\%)  & 54 (21.6\%) \\
+    Worsened  & 68 (27.2\%)  & 63 (25.2\%) \\
+    Unchanged & 145 (58.0\%) & 133 (53.2\%) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+As we see in Table~\ref{tab:rerank-changes}, reranking improves nDCG@5 for 37 paper queries but worsens it for 68. 
+The results are more balanced for paragraphs, with 54 queries improving and 63 worsening. This is consistent with 
+the aggregate results in Table~\ref{tab:main}, where reranking performs closer to BM25 on paragraphs than on papers.
+
+Reranking changes the first-ranked document for 175 paper queries (70.0\%) and 171 paragraph queries (68.4\%). That 
+being said, a change in the first-ranked document does not mean we get a change in nDCG@5. Documents may have the same
+relevance grade or may be absent from the relevance judgements.
+
+Unlike query2doc and HyDE, reranking can't recover relvant documents that the initial retrieval model fails to retrieve.
+Relevant documents outside the first 20 candidates cannot be promoted into the top ranks. Its effectiveness depends
+on both the quality of the initial candidate set and the LLM's ability to distinguish relevant documents from competing candidates.
+
+\subsubsection{Success and Failure Cases}
+\label{sec:rerank-cases}
+
+So we could better understand the behavor of LLM ranking, we looked at four exampled from the Study queries: one successful and one
+unsuccessful case for each collection. These examples were selected based on the large changes in nDCG@5.
+
+\begin{table}[t]
+  \caption{Examples of successful and unsuccessful reranking.
+    The ranks refer to a grade-2 relevant document.}
+  \label{tab:rerank-cases}
+  \small
+  \centering
+  \begin{tabular}{llrrr}
+    \toprule
+    Collection & Outcome & Query & BM25 & Rerank \\
+    \midrule
+    Paper     & Success & 2011 & 12 & 1 \\
+    Paper     & Failure & 2234 & 1  & 15 \\
+    Paragraph & Success & 2003 & 8  & 1 \\
+    Paragraph & Failure & 2189 & 1  & 6 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Paper success.}
+Query 2011 asks why identifying heart rhythm abnormalities using wrist-worn optical sensors is more difficult than using
+electrical cardiac monitoring. BM25 ranks a paper about in-ear ECG signal enhancement first, while the fully relevant paper
+about smartwatch photoplethysmography and arrhythmia classification is ranked twelfth. Reranking moves the fully
+relevant paper to first place, increasing nDCG@5 from 0 to 1. Although both papers discuss cardiac monitoring and signal
+noise, the reranker appears to better distinguish the specific monitoring technology requested by the query.
+
+\paragraph{Paper failure.}
+Query 2234 asks about the numbering properties of six ports connected to a particle. BM25 correctly ranks a paper about
+programmable matter first, but reranking moves it to rank 15. Instead, the reranker places a paper about electrical network
+ports first. The relevant paper's abstract discusses particle systems and leader election but does not explicitly describe
+the port numbering properties. This illustrates a limitation of using only titles and abstracts for paper reranking,
+particularly when queries ask about specific technical details. The nDCG@5 decreases from 1 to 0.
+
+\paragraph{Paragraph success.}
+Query 2003 asks how a minimax-based Bayesian framework avoids explicit distributional assumptions when using observation
+functions. The fully relevant paragraph explains how observation functions implicitly define constraints without
+requiring parametric assumptions about the data distribution. BM25 ranks this paragraph eighth, while reranking promotes it
+to first place, increasing nDCG@5 from 0 to 0.760. This example suggests that reranking can recognize conceptual relationships 
+beyond direct keyword overlap.
+
+\paragraph{Paragraph failure.}
+Query 2189 asks how CoolerSpace differs from other specialized visual computing languages, including Gator, Simit, and Scenic.
+BM25 ranks a paragraph directly comparing these languages first. Reranking moves this paragraph to sixth place and
+instead ranks a general introduction to CoolerSpace first. Although the introductory paragraph is related to the topic,
+it does not provide the specific comparison requested by the query. The nDCG@5 decreases from 1 to 0. This example illustrates
+the difference between topical relevance and actually addressing the information requested by the query.
+
+\subsubsection{Strengths and Limitations}
+\label{sec:rerank-limitations}
+
+One advantage of LLM reranking is that it can be added to an existing retrieval system without additional training or indexing.
+Unlike query2doc and HyDE, it evaluates the relationship between the original query and each candidate directly. 
+Using three relevance labels also allows for a disinction between partially and fully relevant documents instead of making a
+binary relevance decision.
+
+Something interesting though is that our results show that these advantages do not necessarily translate into better rankings. The 
+reranker sometimes favors documents that are related to the general topic of the query but do not address the specific information
+being requested. For paper retrieval, using only titles and abstracts also limits the information available to the LLM. The maximum
+input length of 512 tokens may further limit the amount tof relevant context available for scoring.
+
+One more limitation is that the final ordering of the first 20 candidates depends entirely on the LLM relvance scores. The original BM25
+scores are not incroporated into the final relevance score. As a result, useful information from the initial ranking may be lost.
+
+Something that could be good for future work would be combining BM25 and LLM relevance scores instead of replacing the original scores entirely.
+For paper retireval, using relevant paragraphs from each candidate paper could provide more context than its title and abstract alone. It would
+also be useful to evaluate reranking on candidates retrieved by SPLADE or rank fusion, since these methods produce stronger initial rankings in 
+our experiments. Different prompts, relevance labels, and reranking depths could also be evaluated using a separate validation set. These 
+alternatives may improve effectiveness, but would need to be experimented. 
 
 \subsection{Comparing the Three Models}
 \label{sec:analysis-compare}
-% TODO team: significance tests among the three LLM models and against BM25
-% and SPLADE; query2doc vs. HyDE (same idea, sparse vs. dense); cost vs. gain.
+The three LLM-based models use the same language model but incorporate it into different stages of the retrieval process. Query2doc and HyDE use 
+generated passages to improve query represetation before retrieval, while LLM reranking uses the original query to reassess previously retrieved documents.
+
+Query2doc and HyDE provide an interesting comparison because they use the same generated passages. Query2doc expands the query for sparse retrieval with BM25, 
+while HyDE uses dense representations. On papers, HyDE significantly outperforms query2doc on six of the eight metrics in Table~\ref{tab:main}. HyDE is also 
+competitive with SPLADE, with no statistically significant differences between them on papers. Query2doc and HyDE do not outperform the other, although query2doc 
+achieves higher nDCG and MRR while HyDE achieves higher Recall@100.
+
+LLM reranking is less effective on papers, where both query2doc and HyDE significantly outperform it on all eight metrics. BM25 significantly outperforms reranking 
+on five metrics, while SPLADE does better on seven. On paragraphs, query2doc outperforms reranking on nDCG and Recall@100, while HyDE outperforms it only on Recall@100. 
+Reranking achieves the highest strict P@5 among the three LLM-based models on paragraphs, although this difference is not really significant.
+
+The models also differ in computational cost. Query2doc and HyDE require around 1.9\,s to generate a passage for an unseen query, followed by sparse or dense retrieval.
+Reranking adds approximately 1.1\,s per query to the initial retrieval process. Although reranking requires less measured LLM processing time, its lower overall 
+effectiveness limits the benefit of this additional computation.
+
+Compared with our strongest rank fusion model from Part~2, none of the three individual LLM-based models achieves higher overall nDCG on either collection. These results 
+show us that the LLM-based methods are not necessarily replacements for our previous retrieval models. Instead, their different strengths may make them useful as additional 
+components in a combined retrieval system.
+
 
 \section{Conclusion}
+
+In this project, we explored three ways of incorporating LLMs ino scientific information retrieval: query2doc, HyDE, and LLM reranking. Using the same Qwen2.5-3B-Instruct model, 
+we evaluated how different uses of an LLM affect paper and paragraph retrieval. 
+
+Our results show that the effectiveness of LLM-based retrieval depends on both the approach and the collection. HyDE was particularly effective for paper retrieval, getting results
+comparable to fine-tuned SPLADE and improving recall. Query2doc provided improvements over BM25 without requiring additional training or indexing. LLM reranking produced mixed results, 
+improving paragraph precision in some cases but decreasing overall ranking effectiveness.
+
+Our strongest rank fusion model from Part~2 still gets the highest overall nDCG on both collections. This means that LLM-based methods may be more useful as complementary components of 
+existing retrieval systems rather than as direct replacements. Future work could explore combining these approaches, improving the context available to the LLM, and balancing retrieval 
+effectiveness with computational cost.
 
 \bibliographystyle{ACM-Reference-Format}
 \bibliography{references}
