@@ -42,6 +42,43 @@ LLMs for IR, scientific document retrieval, passage retrieval}
 \maketitle
 
 \section{Introduction}
+\label{sec:intro}
+Lexical retrieval fails when a query and its relevant documents describe the same 
+idea in different words. In our Part~2 analysis, Test query 2500 asked how 
+``the heterogeneity of clients'' affects ``regulating order flows,'' while its 
+relevant paragraph spoke of \emph{customer types} and \emph{demand management}: 
+BM25 did not retrieve the paragraph in its top 100, whereas fine-tuned SPLADE~\cite{formal2021splade} 
+ranked it first. SPLADE bridges such gaps with term weights learned from relevance 
+judgments, at the cost of training a model and building a new index.
+
+Large language models offer another way to bridge vocabulary gaps, without relevance 
+training: they can write text in the vocabulary of a field, or judge whether a 
+passage answers a question. In Part~3, we ask whether a small, open-weights model can 
+deliver these gains on our collection of arXiv papers and their 2.27 million 
+paragraphs. Each of us implemented one model, all with the same LLM, 
+Qwen2.5-3B-Instruct~\cite{yang2024qwen25}, and each uses the LLM at a different point 
+in retrieval. query2doc~\cite{wang2023query2doc} (Section~\ref{sec:query2doc}) 
+generates a passage that answers the query and appends it to the query for BM25. 
+HyDE~\cite{gao2023hyde} (Section~\ref{sec:hyde}) embeds the same generated passage 
+together with the query and searches our fine-tuned dense index. LLM reranking 
+(Section~\ref{sec:rerank}) leaves retrieval to BM25 and asks the model to grade the 
+relevance of each of its top 20 documents.
+
+None of the three models requires training, and query2doc and HyDE share their 
+generated passages, so differences between them come from how the passage is 
+used rather than from what the model wrtote. We compare all three with BM25 and 
+with fine-tuned SPLADE, our best Part~2 model, on the 250 Study queries. Rewriting 
+the query helps. On papers, HyDE is statistically indistinguishable from SPLADE 
+(nDCG of 0.669 vs.\ 0.671), and query2doc significantly improves on BM25 
+(0.600 vs.\ 0.582), with its largest gains on Hard queries. Judging documents does 
+not: reranking BM25's top 20 lowers nDCG on papers to 0.515. No model significantly 
+outperforms SPLADE, and none significantly improves on BM25's nDCG for paragraphs. 
+The models that generate passages pay their cost at query time, about 1.9~seconds 
+of generation per new query.
+
+Section~\ref{sec:method} describes the baselines and the three models, 
+Section~\ref{sec:results} reports their effectiveness and cost, and Section~\ref{sec:analysis} 
+examines where and why each model succeeds or fails.
 
 
 \section{Methodology}
@@ -57,10 +94,10 @@ scores (Section~\ref{sec:maxp}). Each LLM-based model uses an open-weights
 model of at most 4 billion parameters. query2doc
 (Section~\ref{sec:query2doc}) expands each query with a generated passage
 and searches with BM25;
-LLM reranking (Section~\ref{sec:rerank}) reassesses the relevance of the top 20 BM25
-candidates using pointwise LLM relevance scoring; and
 HyDE (Section~\ref{sec:hyde}) generates a passage for each query and encodes it
-with a dense bi-encoder to search a dense index of paragraphs.
+with a dense bi-encoder to search a dense index of paragraphs; and
+LLM reranking (Section~\ref{sec:rerank}) reassesses the relevance of the top 20 BM25
+candidates using pointwise LLM relevance scoring.
 
 
 \subsection{Preprocessing}
@@ -171,7 +208,7 @@ list. A paragraph's score is the sparse dot product
 $\langle \mathbf{q}, \mathbf{d} \rangle$ with the encoded query, computed over 
 the columns of the query's active terms only.
 
-\paragraph{Training Data}
+\paragraph{Training Data.}
 \label{sec:training-data}
 SPLADE is fine-tuned on Train queries only; Study and Test queries are never used for 
 training or model selection. The 2,000 Train queries are split by query into 1,800 
@@ -249,7 +286,7 @@ words, concern time-series analysis, supergravity, and simulations of
 star-forming cores; with them, the prompt is 434 tokens long.
 
 \paragraph{Expansion and retrieval.} Following Wang et al., the expanded 
-query concatenates $n$ copies of the original query $q$ with the generated 
+query contains the original query $q$ $n$ times, followed by the generated 
 passage $d'$:
 \begin{equation}
   q^{+} = \mathrm{concat}(\underbrace{q, \dots, q}_{n}, d'),
@@ -260,7 +297,7 @@ BM25 implementation counts a query term once per occurrence, so a term that
 appears $c$ times in $q^{+}$ contributes $c$ times its weight in 
 Equation~\ref{eq:bm25}. Repeating the query therefore keeps its own terms 
 from being outweighed by the passage: for the first Study query, the 12 query 
-terms, repeated five times, account for 60 of the 128 terms of $q^{+}$ after 
+terms, each appearing five times, account for 60 of the 128 terms of $q^{+}$ after 
 preprocessing. The expanded query is preprocessed like any other query 
 (Section~\ref{sec:preprocessing}), which also removes any mathematics the 
 model writes, and searched against both BM25 indexes, so papers are ranked 
@@ -479,10 +516,10 @@ On papers, SPLADE is significantly better on nDCG, nDCG@5, MRR, P@5, and both
 strict metrics (nDCG of 0.671 vs.\ 0.600), but not on P@10 or Recall@100 
 (0.825 vs.\ 0.822); query2doc's Recall@100 gain over BM25 is significant, 
 whereas SPLADE's is not. On paragraphs, SPLADE scores slightly higher on 
-every metric, but none of the differences is significant. By contrast, query2doc, which 
-uses no training data and no new index, is thus not significantly different 
-from fine-tuned SPLADE on paragraphs or in paper recall, and falls behind it 
-at the top of paper rankings.
+every metric, but none of the differences is significant. Thus, although it 
+uses no training data and no new index, query2doc is not
+significantly different from fine-tuned SPLADE on paragraphs or in paper
+recall, and falls behind it at the top of paper rankings.
 
 HyDE is our strongest model on papers. It significantly improves over BM25 on
 every metric and over query2doc on every metric except P@10 and Recall@100,
@@ -533,7 +570,7 @@ it for 3 (sign test, $p = 0.0015$), whereas Easy queries split evenly, 15 to
 17 ($p = 0.86$), for an average change of $-0.003$. On paragraphs the gains 
 are small for every label, and only 8 of the 50 Hard queries change at all: 
 for the other 42, neither BM25 nor query2doc retrieves any relevant paragraph 
-in the top 100 (Section~\ref{sec:analysis}).
+in the top 100 (Section~\ref{sec:q2d-where}).
 
 \subsection{Rank Fusion}
 \label{sec:fusion-results}
@@ -627,15 +664,15 @@ than only the models.
 \begin{figure}[t]
   \centering
   \includegraphics[width=\columnwidth]{query2doc_repeats_ndcg.pdf}
-  \caption{Change in nDCG from BM25 when the expanded query repeats the 
-    original query $n$ times (Equation~\ref{eq:query2doc}), on Study queries. 
-    All reported runs use $n = 5$, fixed in advance; this sweep is an 
+  \caption{Change in nDCG from BM25 when the expanded query contains the
+    original query $n$ times (Equation~\ref{eq:query2doc}), on Study queries.
+    All reported runs use $n = 5$, fixed in advance; this sweep is an
     analysis, not tuning.}
   \label{fig:repeats}
 \end{figure}
 
-Figure~\ref{fig:repeats} varies the number of query repeats $n$ in 
-Equation~\ref{eq:query2doc}. With $n = 1$, the passage outweighs the query and 
+Figure~\ref{fig:repeats} varies $n$, the number of times the query appears in
+Equation~\ref{eq:query2doc}. With $n = 1$, the passage outweighs the query and
 query2doc falls below BM25, sharply on paragraphs (nDCG of 0.428 vs.\ 0.474): 
 a 40-token paragraph either matches the passage's terms or it does not, while 
 a full paper contains enough related vocabulary to absorb terms the model 
@@ -757,9 +794,9 @@ Figure~\ref{fig:repeats} shows that results change little between $n = 3$
 and $n = 10$.
 
 \paragraph{Future work.}
-Wang et al.\ also apply query2doc to dense retrievers; expanding the query
-for our fine-tuned SPLADE or dense models would test whether the passage adds
-anything a trained model has not already learned. Generating several
+HyDE (\S\ref{sec:hyde}) already pairs generated passages with our dense
+model; expanding the queries of fine-tuned SPLADE would test whether the
+passage adds anything a trained sparse model has not already learned. Generating several
 passages by sampling, rather than one greedy passage, could reduce the
 dependence on any single guess, at a multiple of the generation cost.
 Few-shot examples chosen per query, from the Train queries most similar to
