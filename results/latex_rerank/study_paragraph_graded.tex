@@ -1,0 +1,48 @@
+========================
+% Add in preamble
+\usepackage{graphicx}
+\usepackage{booktabs}
+========================
+
+
+% To change the table size, act on the resizebox argument `0.8`.
+\begin{table*}[ht]
+\centering
+\caption{
+Overall effectiveness of the models.
+The best results are highlighted in boldface.
+Superscripts denote significant differences in paired Student's t-test with $p \le 0.05$.
+}
+\resizebox{0.8\textwidth}{!}{
+\begin{tabular}{c|l|c|c|c|c|c|c}
+\toprule
+\textbf{\#}
+& \textbf{Model}
+& \textbf{NDCG}
+& \textbf{NDCG@5}
+& \textbf{MRR}
+& \textbf{P@5}
+& \textbf{P@10}
+& \textbf{Recall@100} \\ 
+\midrule
+a &
+bm25\_verify &
+\textbf{0.474}\hphantom{$^{b}$} &
+\textbf{0.416}\hphantom{$^{b}$} &
+\textbf{0.516}\hphantom{$^{b}$} &
+0.174\hphantom{$^{b}$} &
+0.107\hphantom{$^{b}$} &
+\textbf{0.592}\hphantom{$^{b}$} \\
+b &
+rerank &
+0.455\hphantom{$^{a}$} &
+0.396\hphantom{$^{a}$} &
+0.484\hphantom{$^{a}$} &
+\textbf{0.182}\hphantom{$^{a}$} &
+\textbf{0.113}$^{a}$\hphantom{} &
+0.592\hphantom{$^{a}$} \\
+\bottomrule
+\end{tabular}
+}
+\label{tab:results}
+\end{table*}

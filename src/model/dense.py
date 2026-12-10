@@ -80,8 +80,25 @@ class DenseModel:
         Returns:
             A list of document IDs and their similarity scores.
         """
-        query_embedding = self.encode_query(query)
-        query_embedding = query_embedding.reshape(1, -1)
+        return self.search_vector(self.encode_query(query), k=k)
+
+    def search_vector(self, vector, k=100):
+        """
+        This searches our FAISS index with an embedding we already have.
+
+        search() encodes the query text and then calls this. HyDE
+        (scripts/run_hyde.py) calls it directly, because it searches with the
+        average of the query and passage embeddings instead of one text.
+
+        Args:
+            vector: One embedding, normalized like the index vectors.
+            k: The maximum number of documents to return.
+
+        Returns:
+            A list of document IDs and their similarity scores.
+        """
+        # FAISS expects a 2D float32 array: one row per query.
+        query_embedding = np.asarray(vector, dtype=np.float32).reshape(1, -1)
         scores, indices = self.index.search(query_embedding, k)
         results = []
 

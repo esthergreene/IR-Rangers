@@ -1,0 +1,64 @@
+========================
+% Add in preamble
+\usepackage{graphicx}
+\usepackage{booktabs}
+========================
+
+
+% To change the table size, act on the resizebox argument `0.8`.
+\begin{table*}[ht]
+\centering
+\caption{
+Overall effectiveness of the models.
+The best results are highlighted in boldface.
+Superscripts denote significant differences in paired Student's t-test with $p \le 0.05$.
+}
+\resizebox{0.8\textwidth}{!}{
+\begin{tabular}{c|l|c|c}
+\toprule
+\textbf{\#}
+& \textbf{Model}
+& \textbf{MRR}
+& \textbf{P@5} \\ 
+\midrule
+a &
+BM25 &
+0.495\hphantom{$^{bcdefghi}$} &
+0.123\hphantom{$^{bcdefghi}$} \\
+b &
+bm25\_verify &
+0.535$^{ai}$\hphantom{$^{cdefgh}$} &
+0.124$^{i}$\hphantom{$^{acdefgh}$} \\
+c &
+Dense &
+0.606$^{abgi}$\hphantom{$^{defh}$} &
+0.141$^{abi}$\hphantom{$^{defgh}$} \\
+d &
+SPLADE &
+0.645$^{abgi}$\hphantom{$^{cefh}$} &
+0.151$^{abcgi}$\hphantom{$^{efh}$} \\
+e &
+RRF(bm25\_verify+SPLADE) &
+0.646$^{abgi}$\hphantom{$^{cdfh}$} &
+0.149$^{abgi}$\hphantom{$^{cdfh}$} \\
+f &
+RRF(bm25\_verify+Dense+SPLADE) &
+\textbf{0.673}$^{abceghi}$\hphantom{$^{d}$} &
+\textbf{0.154}$^{abcgi}$\hphantom{$^{deh}$} \\
+g &
+query2doc &
+0.555$^{abi}$\hphantom{$^{cdefh}$} &
+0.129$^{i}$\hphantom{$^{abcdefh}$} \\
+h &
+hyde &
+0.636$^{abcgi}$\hphantom{$^{def}$} &
+0.151$^{abcgi}$\hphantom{$^{def}$} \\
+i &
+rerank &
+0.442\hphantom{$^{abcdefgh}$} &
+0.110\hphantom{$^{abcdefgh}$} \\
+\bottomrule
+\end{tabular}
+}
+\label{tab:results}
+\end{table*}

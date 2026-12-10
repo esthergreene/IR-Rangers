@@ -1,0 +1,36 @@
+========================
+% Add in preamble
+\usepackage{graphicx}
+\usepackage{booktabs}
+========================
+
+
+% To change the table size, act on the resizebox argument `0.8`.
+\begin{table*}[ht]
+\centering
+\caption{
+Overall effectiveness of the models.
+The best results are highlighted in boldface.
+Superscripts denote significant differences in paired Student's t-test with $p \le 0.05$.
+}
+\resizebox{0.8\textwidth}{!}{
+\begin{tabular}{c|l|c|c}
+\toprule
+\textbf{\#}
+& \textbf{Model}
+& \textbf{MRR}
+& \textbf{P@5} \\ 
+\midrule
+a &
+bm25\_verify &
+\textbf{0.450}\hphantom{$^{b}$} &
+0.115\hphantom{$^{b}$} \\
+b &
+rerank &
+0.439\hphantom{$^{a}$} &
+\textbf{0.124}\hphantom{$^{a}$} \\
+\bottomrule
+\end{tabular}
+}
+\label{tab:results}
+\end{table*}

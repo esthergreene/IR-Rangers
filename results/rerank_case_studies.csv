@@ -1,0 +1,5 @@
+collection,query_id,outcome,relevant_document,grade,bm25_rank,rerank_rank,bm25_ndcg5,rerank_ndcg5
+paper,2011,success,2409.06147,2,12,1,0.0000,1.0000
+paper,2234,failure,2408.08775,2,1,15,1.0000,0.0000
+paragraph,2003,success,2409.18630_211,2,8,1,0.0000,0.7602
+paragraph,2189,failure,2409.02771_146,2,1,6,1.0000,0.0000

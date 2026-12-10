@@ -1,0 +1,32 @@
+
+--- PAPER COLLECTION (study) ---
+
+================ Paper, graded ================
+#    Model        NDCG    NDCG@5    MRR       P@5    P@10    Recall@100
+---  -----------  ------  --------  ------  -----  ------  ------------
+a    bm25_verify  0.582ᵇ  0.514ᵇ    0.544ᵇ  0.137   0.08          0.803
+b    rerank       0.515   0.433     0.463   0.126   0.074         0.803
+(LaTeX table saved to results/latex_rerank/study_paper_graded.tex)
+
+================ Paper, strict (grade 2 only) ================
+#    Model        MRR     P@5
+---  -----------  ------  ------
+a    bm25_verify  0.535ᵇ  0.124ᵇ
+b    rerank       0.442   0.110
+(LaTeX table saved to results/latex_rerank/study_paper_strict.tex)
+
+--- PARAGRAPH COLLECTION (study) ---
+
+================ Paragraph, graded ================
+#    Model          NDCG    NDCG@5    MRR    P@5  P@10      Recall@100
+---  -----------  ------  --------  -----  -----  ------  ------------
+a    bm25_verify   0.474     0.416  0.516  0.174  0.107          0.592
+b    rerank        0.455     0.396  0.484  0.182  0.113ᵃ         0.592
+(LaTeX table saved to results/latex_rerank/study_paragraph_graded.tex)
+
+================ Paragraph, strict (grade 2 only) ================
+#    Model          MRR    P@5
+---  -----------  -----  -----
+a    bm25_verify  0.45   0.115
+b    rerank       0.439  0.124
+(LaTeX table saved to results/latex_rerank/study_paragraph_strict.tex)

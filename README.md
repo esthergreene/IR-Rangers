@@ -17,7 +17,7 @@ and rank papers by their best paragraph (MaxP). RRF fuses BM25, Dense and
 SPLADE (k = 60). Significance tests are in the paper.
 
 | Task       | Model  | nDCG  | nDCG@5 | MRR   | P@10  | R@100 |
-|------------|--------|-------|--------|-------|-------|-------|
+| ---------- | ------ | ----- | ------ | ----- | ----- | ----- |
 | Papers     | BM25   | 0.582 | 0.514  | 0.544 | 0.080 | 0.803 |
 | Papers     | Dense  | 0.640 | 0.592  | 0.631 | 0.084 | 0.807 |
 | Papers     | SPLADE | 0.671 | 0.631  | 0.658 | 0.090 | 0.825 |
@@ -107,6 +107,14 @@ paper/               LaTeX source and PDF of each part
 
 ## Contributions
 
+### Part 3
+
+Courtney:
+
+Esther:
+
+Nathaniel:
+
 ### Part 2
 
 Courtney:
@@ -142,3 +150,13 @@ All together: Test query annotation and the paper.
 - **Search interface:** frontend initially prompted by Nathaniel using Claude
   Opus 4.5, with manual edits by Courtney; backend by Esther and Courtney
 - **Data annotation and paper:** all together
+
+## AI-Usage
+
+Courtney:
+Used Claude Opus 5.5
+
+- Helped adapt in class HyDE example to fit our current project.
+- Helped reuse previously written code to fit HyDE model
+- Used for debugging errors.
+- Assisted in spell checking, sentense framing, and flow of my sections of the paper.
