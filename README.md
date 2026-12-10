@@ -111,6 +111,15 @@ paper/               LaTeX source and PDF of each part
 
 Courtney:
 
+- Built HyDE model
+- Reused query2doc passages
+- Averaged query embeddings
+- Wrote paper sections
+- HyDE method
+- HyDE results
+- HyDE success and failure analysis
+- HyDE comparison to Dense
+
 Esther:
 
 Nathaniel:
